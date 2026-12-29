@@ -1,21 +1,33 @@
-name: New result
-description: Share a model result for a test
+name: Share a result
+description: Show what a model produced and how to check it
 title: "[Result] "
 body:
+  - type: markdown
+    attributes:
+      value: Check the recorded models first. To add an entry directly, follow [the submission guide](https://github.com/codetried/ai-tests/blob/main/CONTRIBUTING.md#submit-a-result).
   - type: input
     id: test
     attributes:
-      label: Test ID and exact model ID
+      label: Test ID
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Exact model ID
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Command, settings and prompt SHA-256
+      description: Remove secrets, private URLs and response headers.
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
-      label: Settings, prompt SHA-256, command and result
-      description: Identify self-reports. Omit keys and private data.
+      label: Result and link to the answer or pull request
+      description: For domino cats, give the page's self-reported count and describe the face separately.
     validations:
       required: true
-  - type: input
-    id: entry
-    attributes:
-      label: Link to the answer or pull request

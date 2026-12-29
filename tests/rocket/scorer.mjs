@@ -15,7 +15,9 @@ export function parse(source) {
   if (check.status !== 0 || !/\bcreatePilot\b/.test(source)) throw Error('Expected pilot module');
 }
 
-export async function score(source) {
-  const flights = await evaluate(source, missions);
+export async function score(source, progress) {
+  const flights = await evaluate(source, missions, {
+    onFlight: (done, total) => progress?.(`Flights done: ${done}/${total}`),
+  });
   return flights.filter(flight => flight.caught).length;
 }

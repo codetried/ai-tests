@@ -1,33 +1,33 @@
-# Contributing to ai-tests
+# Contributing to AI tests
 
-Use Node 24 and run `npm ci` at the repository root. Read [SECURITY.md](SECURITY.md) before running entries.
+Use Node 24 and `npm ci` at the repository root. Read [SECURITY.md](SECURITY.md) before running unfamiliar code.
 
 ## Submit a result
 
-1. Choose a test and an unlisted model ID. Use the exact API identifier. For example, with LM Studio:
+1. **Check the test's results.** We keep one final result per model per test. Use an unlisted model's exact API ID and the same prompt and conditions as everyone else.
+2. **Ask once.** Replace `MODEL` with an installed ID. This example uses LM Studio.
 
    ```sh
-   node run.mjs ask rocket --base-url http://127.0.0.1:1234/v1 --model MODEL
+   node run.mjs ask bridge --base-url http://127.0.0.1:1234/v1 --model MODEL
    ```
 
-   The runner appends `/chat/completions`, sends the prompt as a user message and maps optional `--effort` to `reasoning_effort`. Set OPENAI_API_KEY only for a trusted endpoint; it is sent over https only. The runner saves message content in raw.txt and takes the contents of a single fenced block or the whole message. It makes no repairs. An unparseable answer keeps raw.txt and entry.json.
+   The runner appends `/chat/completions` and sends one user message. Optional `--effort` sets `reasoning_effort`. Set `OPENAI_API_KEY` only for a trusted HTTPS endpoint. HTTP requests omit it.
 
-2. Inspect the printed directory for secrets. Copy it to `tests/ID/entries/SLUG/`. Use lowercase letters, digits and hyphens, beginning with a letter or digit. Keep the answer bytes intact. Use paths relative to the repository root. Files are limited to 1 MiB and records to 8 KiB. No links or extra files.
+3. **Check the saved folder.** Keep the answer bytes intact. The runner saves `raw.txt`, extracts one fenced block or the whole message and scores bridge and rocket. An unparseable answer keeps just `raw.txt` and `entry.json`. Keep that result as it stands.
+4. **For domino cats**, review the page in isolation. Run `node run.mjs score domino-cats FILE` with the repository-relative HTML path. Set `score` to the integer the page reported and `status` to `self-reported` in `entry.json`. Describe the picture separately in the pull request.
+5. **Inspect every file for secrets.** Copy the saved folder to `tests/ID/entries/SLUG/`. Use lowercase letters, digits and hyphens starting with a letter or digit. No links, extra files or absolute paths. Files are limited to 1 MiB and records to 8 KiB.
+6. **Run the checks** and open a pull request with just that entry folder. Tables update after merge.
 
-3. `ask` has already scored rocket and bridge, and an unparseable reply has nothing to score. Use `node run.mjs score TEST FILE` for a file made in a workspace and for domino-cats, where ask leaves a parsed entry pending so you can review it before launching Chrome. Record the reader’s integer count as score and set status to `self-reported`. Describe the picture separately in the pull request.
+```sh
+npm test
+node run.mjs check
+```
 
-4. Run the checks and open a pull request with the entry folder only. The result tables are rebuilt after the merge.
+### Files produced directly in a workspace
 
-   ```sh
-   npm test
-   node run.mjs check
-   ```
+Give the model the exact prompt in an empty workspace. Copy the unchanged file to `tests/ID/entries/SLUG/` and score it with `node run.mjs score TEST FILE`, using the path from the repository root. Follow an [example record](tests/bridge/entries/astra/entry.json).
 
-The fast check validates structure, hashes and extraction. The pull request check also scores changed entries again, and every entry of a test whose scorer changed. Self-reported pages are not run there. A maintainer opens them by hand.
-
-### Record fields
-
-For a file produced directly in a workspace, use the same entry.json format as the examples. Compute SHA-256 over file bytes, using lowercase hex. This command works with Node 24:
+Compute SHA-256 over file bytes, using lowercase hex. This command works with Node 24:
 
 ```sh
 node -e "console.log(require('node:crypto').hash('sha256',require('node:fs').readFileSync(process.argv[1])))" FILE
@@ -46,8 +46,18 @@ node -e "console.log(require('node:crypto').hash('sha256',require('node:fs').rea
 
 ## Propose a test
 
-Open a new test issue with one prompt, a visible result and a program that scores it. Explain how each condition gets harder. Use fixed or hidden inputs and a deterministic simulation. The same answer should produce the same result each time and finish in minutes. Describe how hostile answers are contained.
+[Open an issue](https://github.com/codetried/ai-tests/issues/new?template=test.yml) with one prompt, a visible result and a scoring rule. Explain how conditions get harder, how to reproduce a score in minutes and how to contain hostile answers.
 
-For a pull request, add `tests/your-id/` with prompt.txt, README.md, manifest.json, scorer.mjs and an entries folder with a reproducible example. Follow [bridge](tests/bridge/) for the manifest and table markers. The manifest contains title, file and promptSha256. Discovery is automatic.
+- Copy [template/](template/) to `tests/your-id/`. Replace the packing example and add `entries/` with a reproducible submission. Discovery is automatic.
+- Set `title`, `job`, `scoring`, `file` and `promptSha256` in the manifest. Use short plain text for the job and scoring. Hash the exact prompt bytes with the command above.
+- Export `parse(source)` to throw on bad input, `score(source)` to return a nonnegative integer or a promise for one, `valid(n)` to check its range and `format(n)` to display units. Export `reported = true` if the answer supplies its own count.
+- Include a picture, viewing instructions, limits and file links. Keep the README result markers. Add unit tests for invalid input and a known score. Run the checks above.
 
-Export `parse(source)` to reject malformed answers by throwing, `score(source)` to return a nonnegative integer (possibly asynchronously), `valid(n)` to check its range and `format(n)` to display units. Add `export const reported = true` when the number comes from the entry itself; such entries are not run in the pull request check. Add unit tests for invalid input and a known score. Document dependencies, limits and a way to see the result. Run `node run.mjs table` once to fill the tables, then the same checks as for an entry. For a readable model name in the tables, add it to labels.json.
+## Review checklist for maintainers
+
+- [ ] Inspect workflows, dependencies, runners and scorers before executing code. Use an isolated machine without secrets.
+- [ ] Confirm the model ID and aliases in [labels.json](labels.json). Check for duplicates, prompt changes, edits to answers, credentials, links and unrelated files.
+- [ ] Check that `npm test` and `node run.mjs check` pass. The latter verifies records, hashes and extraction.
+- [ ] Confirm the pull request workflow rescored changed entries and entries affected by scorer or shared runner changes. Review self-reported pages manually in isolation. Compare the count and the visible result.
+- [ ] For new tests, check fixed inputs, resource limits, reproducibility and rejection of malformed answers.
+- [ ] Leave generated result tables to the Tables workflow on `main`. Check its diff after merge.

@@ -1,5 +1,7 @@
 {
   "title": "Domino cats",
+  "job": "Build a cat face with 300 dominoes",
+  "scoring": "Fallen in 40 s (self-reported)",
   "file": "index.html",
   "promptSha256": "e17a6ddd83ebba4302ea49706f6c406d5f94f3f287be238e74c9d6293d02fb14"
 }

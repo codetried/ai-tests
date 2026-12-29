@@ -1,5 +1,7 @@
 {
   "title": "Rocket",
+  "job": "Steer a booster into tower arms",
+  "scoring": "Catches in 30 flights",
   "file": "pilot.mjs",
   "promptSha256": "0027e2cc72d6a3010408ff0abf030207d99b37dfc276162756848ae713ae00e5"
 }

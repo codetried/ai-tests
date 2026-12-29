@@ -15,12 +15,12 @@ export function readEntry(file) {
 // instructions, so the load of the computer does not change a result. The wall-clock limits only abort the
 // whole evaluation as an infrastructure failure; they never score a crash.
 export async function evaluate(source, missions, {record = false, watchdogMs = 180000, totalMs = 1200000,
-  workers = Math.max(1, Math.min(4, availableParallelism()))} = {}) {
+  workers = Math.max(1, Math.min(4, availableParallelism())), onFlight} = {}) {
   if (typeof source !== 'string' || Buffer.byteLength(source) > c.sourceBytes)
     return missions.map(() => ({caught: false, reason: 'not a UTF-8 module of at most 64 KiB', time: 0, fuel: 0, samples: []}));
   const results = Array(missions.length);
   const deadline = Date.now() + totalMs;
-  let next = 0, stopped = false;
+  let next = 0, completed = 0, stopped = false;
   const lane = async () => {
     let worker;
     try {
@@ -35,6 +35,7 @@ export async function evaluate(source, missions, {record = false, watchdogMs = 1
         const {result, failure, dirty} = await wait();
         if (failure !== undefined) throw Error('Infrastructure failure: ' + failure);
         results[i] = result;
+        onFlight?.(++completed, missions.length);
         if (dirty || /memory|stack/i.test(result.reason)) {
           await worker.terminate();
           worker = null;

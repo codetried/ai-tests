@@ -22,7 +22,11 @@ test('a pilot that eats its memory loses the flight and does not stop the evalua
       return { throttle: 0, gimbal: 0, ignite: false };
     };
   }`;
-  const flights = await evaluate(pilot, missions.slice(0, 2));
+  const progress = [];
+  const flights = await evaluate(pilot, missions.slice(0, 2), {
+    onFlight: (done, total) => progress.push([done, total]),
+  });
+  assert.deepEqual(progress, [[1, 2], [2, 2]]);
   assert.deepEqual(flights.map(f => f.caught), [false, false]);
 });
 
@@ -32,5 +36,7 @@ test('bridge rejects invalid materials and oversized designs before simulation',
   assert.throws(() => parse(JSON.stringify(design)), /unknown material/);
   design.nodes = Array(65).fill({ x: 0, y: 0 });
   assert.throws(() => parse(JSON.stringify(design)), /at most 64/);
-  assert.equal(score('{"nodes":[],"beams":[]}'), 0);
+  const progress = [];
+  assert.equal(score('{"nodes":[],"beams":[]}', line => progress.push(line)), 0);
+  assert.deepEqual(progress, ['Loads tried: 1 (last 5 t)']);
 });

@@ -1,23 +1,31 @@
-name: New test
-description: Propose a small engineering task
+name: Propose a test
+description: Describe a job, a visible outcome and a scoring rule
 title: "[Test] "
 body:
   - type: textarea
-    id: task
+    id: prompt
     attributes:
-      label: Prompt and visible result
+      label: What single prompt does the model get?
+      description: Include the answer format and allowed tools.
+    validations:
+      required: true
+  - type: textarea
+    id: watch
+    attributes:
+      label: What can someone watch?
     validations:
       required: true
   - type: textarea
     id: score
     attributes:
-      label: Scorer and progressively harder conditions
-      description: How will you keep the result deterministic and finish in minutes?
+      label: How does the score work?
+      description: Give units, fixed inputs, steps in difficulty and the failure condition.
     validations:
       required: true
   - type: textarea
     id: safety
     attributes:
-      label: Execution limits and isolation
+      label: How can a reviewer reproduce the result safely?
+      description: Cover dependencies, time and memory limits, isolation and malformed answers.
     validations:
       required: true

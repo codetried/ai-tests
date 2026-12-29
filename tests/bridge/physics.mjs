@@ -124,7 +124,7 @@ export function simulate(design,tonnes,{capture=false}={}) {
   return {crossed,events,frames,splash}
 }
 
-export function score(design) {
+export function score(design,onLoad) {
   const {cost}=validate(design)
   let heaviestTonnes=0
   const runs=[]
@@ -133,6 +133,7 @@ export function score(design) {
     const first=events[0]
     const firstBreak=first?{beam:first.beam,step:first.step,mode:first.mode}:null
     runs.push({tonnes:load,crossed,firstBreak})
+    onLoad?.(runs.length,load)
     if(!crossed) return {heaviestTonnes,cost,firstBreak,runs}
     heaviestTonnes=load
   }

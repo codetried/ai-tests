@@ -1,8 +1,16 @@
 # Domino cats
 
-![Three cat faces made of 300 fallen dominoes each](../../docs/domino-cats.webp)
+![Three cat faces made from fallen dominoes](../../docs/cats-strip.webp)
 
-Build a single HTML page with 300 dominoes arranged as a cat’s face. One push has 40 simulated seconds to knock them down.
+## The job
+
+Build one HTML page that arranges 300 dominoes into a cat's face and starts the chain with one push.
+
+## How it is scored
+
+The page reports the number fallen through `window.domino`. The reader accepts all 300 by 40 simulated seconds or a count at exactly 40 seconds. It cannot verify the collisions or judge the face.
+
+## Results
 
 <!-- results -->
 | Model | Self-reported |
@@ -12,16 +20,24 @@ Build a single HTML page with 300 dominoes arranged as a cat’s face. One push 
 | [Claude Opus 5.6](entries/opus/) | 300/300 |
 <!-- /results -->
 
-The page itself reports the count through `window.domino`. A program reads it, but cannot establish that the collisions were real or the picture looks like a cat. Judge the picture by eye. No ranking.
+## Watch it
 
-[Prompt](prompt.txt) · [Reader](scorer.mjs) · [Browser precautions](../../SECURITY.md)
+Inspect the [pages](entries/) first. On an isolated machine without credentials, open an entry's `index.html` in a throwaway Chrome profile. Watch the chain and judge the face by eye. See [browser precautions](../../SECURITY.md).
 
-With Chrome installed, from the repository root after `npm ci`:
+## Run it
+
+Install Chrome and use Node 24 with `npm ci` at the repository root.
 
 ```sh
 node run.mjs score domino-cats tests/domino-cats/entries/neon/index.html
 ```
 
-The reader uses a temporary Chrome profile at 1080 × 1920 and needs access to cdn.jsdelivr.net. It accepts a report of 300 fallen by 40 simulated seconds or a count at exactly 40 seconds. No qualifying report within two minutes fails the read.
+For a file-capable model, give it the [prompt](prompt.txt) in an empty workspace and keep `index.html` unchanged. With `node run.mjs ask domino-cats --model MODEL`, a parsed page stays pending until you review and score it.
 
-The prompt requests a file in a workspace. A chat-only model may return just a description. To use a file-capable model, give it the [prompt](prompt.txt) in an empty workspace and keep its index.html unchanged.
+## Limits
+
+The reader uses a temporary Chrome profile at 1080 × 1920 and needs access to `cdn.jsdelivr.net`. It waits up to two minutes for a qualifying report.
+
+## Files
+
+[Prompt](prompt.txt) · [Reader](scorer.mjs) · [Entries](entries/)
