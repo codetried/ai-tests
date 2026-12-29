@@ -1,0 +1,10 @@
+{
+  "model": "gemini-4-neon",
+  "date": null,
+  "settings": {},
+  "promptSha256": "e17a6ddd83ebba4302ea49706f6c406d5f94f3f287be238e74c9d6293d02fb14",
+  "sha256": "d9c4a5f58bc597f0e299e310659e012ef1b617846e7c8f214a6d386daf72767a",
+  "rawSha256": null,
+  "status": "self-reported",
+  "score": 300
+}

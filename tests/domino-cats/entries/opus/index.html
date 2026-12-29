@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title></title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2b1c13; }
+  body::after { content: ''; position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse 75% 62% at 47% 48%, rgba(255,214,160,.07) 0%, rgba(20,9,3,0) 55%, rgba(16,8,4,.38) 100%); }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
+  "rapier": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-deterministic-compat@0.21.0/dist/rapier.mjs"
+} }
+</script>
+</head>
+<body>
+<script>window.domino = { fallen: 0, total: 300, seconds: 0 };</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import RAPIER from 'rapier';
+
+// ---------- layout: 300 dominoes drawing a cat's face ----------
+// Plan coordinates: x to the right, y up on the picture. Heading is the fall direction.
+const H = 1.0, W = 0.6, T = 0.17;
+const COL = { fur: 0, stripe: 1, whisker: 2, iris: 3, pupil: 4, pink: 5 };
+
+function buildLayout() {
+  const D = 180 / Math.PI, r5 = v => Math.round(v * 1e5) / 1e5;
+  const out = [];
+  const add = (x, y, a, c, tag) => out.push({ x, y, a, c, tag });
+  const both = (x, y, a, c, tag) => { add(x, y, a, c, tag + 'L'); add(-x, y, Math.PI - a, c, tag + 'R'); };
+
+  // points spread evenly along a chain of cubic Bezier curves
+  const path = (segs, n, skipFirst) => {
+    const p = [];
+    for (const [a, b, c, d] of segs) for (let i = p.length ? 1 : 0; i <= 200; i++) {
+      const t = i / 200, u = 1 - t;
+      p.push([0, 1].map(k => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * d[k]));
+    }
+    const len = [0];
+    for (let i = 1; i < p.length; i++) len.push(len[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
+    const at = s => {
+      s = Math.min(Math.max(s, 0), len[len.length - 1]);
+      let i = 1; while (i < len.length - 1 && len[i] < s) i++;
+      const f = (s - len[i - 1]) / (len[i] - len[i - 1]);
+      return [p[i - 1][0] + f * (p[i][0] - p[i - 1][0]), p[i - 1][1] + f * (p[i][1] - p[i - 1][1])];
+    };
+    const L = len[len.length - 1], res = [];
+    for (let i = skipFirst ? 1 : 0; i < n; i++) {
+      const s = L * i / (n - 1), q = at(s), a = at(s - 0.12), b = at(s + 0.12);
+      res.push({ x: q[0], y: q[1], a: Math.atan2(b[1] - a[1], b[0] - a[0]) });
+    }
+    res.spacing = L / (n - 1);
+    return res;
+  };
+  const side = (d, o) => ({ x: d.x - Math.sin(d.a) * o, y: d.y + Math.cos(d.a) * o, a: d.a }); // +o = left of heading
+
+  // the first domino, inside the chin, falls towards the viewer and splits the wave in two
+  add(0, -6.45, -Math.PI / 2, COL.fur, 'start');
+
+  // outline, left half (mirrored): chin, cheek, ear, top of the head, down into the forehead
+  const outline = path([
+    [[-0.32, -6.92], [-0.32, -7.75], [-0.75, -7.95], [-1.5, -7.95]],
+    [[-1.5, -7.95], [-4.5, -7.95], [-7.0, -5.2], [-7.1, -1.6]],
+    [[-7.1, -1.6], [-7.15, 1.2], [-6.75, 3.0], [-6.75, 5.0]],
+    [[-6.75, 5.0], [-6.75, 6.8], [-6.75, 8.2], [-6.6, 9.4]],
+    [[-6.6, 9.4], [-6.5, 10.3], [-5.75, 10.35], [-5.3, 9.6]],
+    [[-5.3, 9.6], [-4.1, 7.6], [-3.7, 6.05], [-1.85, 6.05]],
+    [[-1.85, 6.05], [-0.7, 6.05], [-0.33, 5.6], [-0.33, 4.75]]
+  ], 63);
+  const jog = new Array(outline.length).fill(0);
+  const jogAt = (k, dir) => [0.2, 0.17, 0.11, 0.05].forEach((v, i) => jog[k + 1 + i] += dir * v);
+
+  const whiskers = [ // outline index, turns in degrees, dominoes
+    { k: 20, turns: [14, 27, 27, 24, 6, 0, -2, -2, -2], n: 8 },
+    { k: 24, turns: [14, 27, 26, 18, 2, -1, -1, -1, -1], n: 8 },
+    { k: 28, turns: [14, 26, 22, 12, 0, 0, 0, 0, 0], n: 8 }
+  ];
+  const inner = { k: 35, turns: [-10, -12, 0, 0, -40, -50, -46, -4, 0], n: 9 };
+  for (const w of whiskers) jogAt(w.k, -1);
+  jogAt(inner.k, 1);
+  outline.forEach((d, i) => { const q = side(d, jog[i]); both(q.x, q.y, q.a, COL.fur, 'o' + i); });
+  for (const [wi, w] of [...whiskers, inner].entries()) {
+    const ear = w === inner, c = ear ? COL.pink : COL.whisker;
+    const root = outline[w.k];
+    let q = side({ ...outline[w.k + 1], a: root.a }, ear ? -0.45 : 0.45), a = q.a;
+    let x = q.x, y = q.y;
+    a += w.turns[0] / D;
+    both(x, y, a, c, 'w' + wi + '_0');
+    for (let i = 1; i < w.n; i++) {
+      const m = a + w.turns[i] / D / 2; a += w.turns[i] / D;
+      x += Math.cos(m) * 0.47; y += Math.sin(m) * 0.47;
+      both(x, y, a, c, 'w' + wi + '_' + i);
+    }
+  }
+
+  // forehead: a row of three, the outer two run to the eyes, the middle one to the nose
+  add(0, 4.28, -Math.PI / 2, COL.stripe, 'f');
+  const lid = path([
+    [[-0.68, 4.28], [-0.8, 2.9], [-0.6, 1.15], [-1.65, 1.05]]
+  ], 9);
+  lid.forEach((d, i) => both(d.x, d.y, i ? d.a : -Math.PI / 2, COL.stripe, 'l' + i));
+
+  // eyes: a field that widens and narrows, black slit in the middle
+  const eyeA = Math.PI - 10 / D, ex = -2.1, ey = 1.1;
+  [1, 2, 3, 4, 5, 4, 3, 2, 1].forEach((n, r) => {
+    for (let j = 0; j < n; j++) {
+      const u = r * 0.47, v = (j - (n - 1) / 2) * 0.64;
+      both(ex + Math.cos(eyeA) * u - Math.sin(eyeA) * v, ey + Math.sin(eyeA) * u + Math.cos(eyeA) * v,
+        eyeA, r === 4 ? COL.pupil : COL.iris, 'e' + r + '_' + j);
+    }
+  });
+
+  // nose bridge, nose, mouth
+  let y = 4.28;
+  for (let i = 0; i < 11; i++) { y -= 0.47; add(0, y, -Math.PI / 2, COL.stripe, 'b' + i); }
+  for (const n of [2, 3, 2, 1]) { y -= 0.46; for (let j = 0; j < n; j++) add((j - (n - 1) / 2) * 0.64, y, -Math.PI / 2, COL.pink, 'n'); }
+  y -= 0.47; add(0, y, -Math.PI / 2, COL.whisker, 'p');
+  y -= 0.47;
+  path([[[-0.32, y], [-0.32, y - 1.0], [-1.0, y - 1.3], [-1.7, y - 1.2]], [[-1.7, y - 1.2], [-2.5, y - 1.08], [-2.85, y - 0.6], [-3.0, y + 0.1]]], 9)
+    .forEach((d, i) => both(d.x, d.y, d.a, COL.whisker, 'm' + i));
+
+  for (const d of out) { d.x = r5(d.x); d.y = r5(d.y); d.a = r5(d.a); }
+  out.info = { outline: outline.spacing, lid: lid.spacing };
+  return out;
+}
+
+// ---------- physics ----------
+const STEP = 1 / 120, PUSH_AT = 2.0;
+function createSim(RAPIER, layout) {
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = STEP;
+  world.numSolverIterations = 6;
+  world.createCollider(RAPIER.ColliderDesc.cuboid(60, 1, 60).setTranslation(0, -1, 0).setFriction(0.7).setRestitution(0));
+  const bodies = layout.map(d => {
+    const b = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(d.x, H / 2, -d.y)
+      .setRotation({ x: 0, y: Math.fround(Math.sin(d.a / 2)), z: 0, w: Math.fround(Math.cos(d.a / 2)) }));
+    world.createCollider(RAPIER.ColliderDesc.cuboid(T / 2, H / 2, W / 2).setDensity(1).setFriction(0.25).setRestitution(0.05), b);
+    return b;
+  });
+  const sim = { world, bodies, steps: 0, fallen: 0, time: 0, fellAt: new Array(bodies.length).fill(-1) };
+  const pushStep = Math.round(PUSH_AT / STEP);
+  sim.step = () => {
+    if (sim.steps === pushStep) { // the one and only push
+      const d = layout[0];
+      bodies[0].applyImpulseAtPoint({ x: Math.cos(d.a) * 0.085, y: 0, z: -Math.sin(d.a) * 0.085 }, { x: d.x, y: H * 0.95, z: -d.y }, true);
+    }
+    world.step();
+    sim.steps++; sim.time = sim.steps * STEP;
+  };
+  sim.count = () => {
+    let n = 0;
+    bodies.forEach((b, i) => {
+      const q = b.rotation(), up = 1 - 2 * (q.x * q.x + q.z * q.z);
+      if (up < Math.SQRT1_2) { n++; if (sim.fellAt[i] < 0) sim.fellAt[i] = sim.time; }
+    });
+    return sim.fallen = n;
+  };
+  return sim;
+}
+
+// ---------- scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2b1c13);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.06).texture;
+scene.environmentIntensity = 0.26;
+
+const sun = new THREE.DirectionalLight(0xfff0dc, 2.05);
+scene.add(new THREE.HemisphereLight(0xfff6ec, 0x9a7a64, 0.62));
+sun.position.set(-17, 34, -15);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15, near: 5, far: 80 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+sun.shadow.radius = 6;
+scene.add(sun);
+
+// wooden floor, painted with a seeded generator so it is the same on every load
+function woodTexture() {
+  let seed = 20261;
+  const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const S = 4096, N = 16, pw = S / N, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  for (let i = 0; i < N; i++) {
+    const x0 = i * pw, cut = rnd() * S;
+    for (const [y0, len] of [[cut, S * (0.42 + rnd() * 0.16)], [0, 0]]) {
+      const y1 = len ? y0 : boards.y, l = len || boards.l;
+      var boards = { y: y0 + len, l: S - len };
+      const hue = 21 + rnd() * 5, sat = 28 + rnd() * 5, lig = 31 + rnd() * 5;
+      for (const wrap of [0, -S]) {
+        if (y1 + wrap >= S || y1 + wrap + l <= 0) continue;
+        g.save(); g.beginPath(); g.rect(x0, y1 + wrap, pw, l); g.clip();
+        g.fillStyle = `hsl(${hue},${sat}%,${lig}%)`; g.fillRect(x0, y1 + wrap, pw, l);
+        const keep = seed; seed = (i * 7919 + (len ? 1 : 2) * 104729) | 0;
+        const knot = rnd() < 0.2 ? { x: x0 + pw * (0.25 + rnd() * 0.5), y: y1 + wrap + l * (0.15 + rnd() * 0.7), r: 14 + rnd() * 16 } : null;
+        const ph = rnd() * 6.28, am = 5 + rnd() * 12;
+        for (let k = 0; k < 74; k++) {
+          const gx = x0 + pw * (k + rnd()) / 74, dark = rnd() < 0.62;
+          g.strokeStyle = dark ? `hsla(${hue - 3},50%,12%,${0.05 + rnd() * 0.2})` : `hsla(${hue + 6},52%,46%,${0.04 + rnd() * 0.12})`;
+          g.lineWidth = 0.8 + rnd() * rnd() * 6;
+          g.beginPath();
+          for (let yy = 0; yy <= l; yy += 24) {
+            const Y = y1 + wrap + yy; let X = gx + Math.sin(yy * 0.0021 + ph) * am + Math.sin(yy * 0.0063 + ph * 2 + k * 0.05) * 2.5;
+            if (knot) { const dx = X - knot.x, dy = (Y - knot.y) / 3.2, q = Math.exp(-(dx * dx + dy * dy) / (knot.r * knot.r * 5)); X += Math.sign(dx || 1) * q * knot.r * 1.3; }
+            yy ? g.lineTo(X, Y) : g.moveTo(X, Y);
+          }
+          g.stroke();
+        }
+        if (knot) {
+          const gr = g.createRadialGradient(0, 0, 0, 0, 0, knot.r);
+          gr.addColorStop(0, 'rgba(28,13,6,.75)'); gr.addColorStop(0.55, 'rgba(45,22,10,.45)'); gr.addColorStop(1, 'rgba(45,22,10,0)');
+          g.translate(knot.x, knot.y); g.scale(0.8, 1.9); g.fillStyle = gr; g.fillRect(-knot.r, -knot.r, knot.r * 2, knot.r * 2);
+        }
+        g.restore(); seed = keep;
+        g.fillStyle = 'rgba(14,7,3,.75)'; g.fillRect(x0, y1 + wrap - 2, pw, 4);
+        g.fillStyle = 'rgba(255,205,150,.07)'; g.fillRect(x0, y1 + wrap + 2, pw, 3);
+      }
+    }
+    g.fillStyle = 'rgba(14,7,3,.8)'; g.fillRect(x0 - 2, 0, 4, S);
+    g.fillStyle = 'rgba(255,205,150,.08)'; g.fillRect(x0 + 2, 0, 3, S);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  return t;
+}
+const wood = woodTexture();
+wood.repeat.set(200 / 36, 200 / 36);
+wood.offset.set(0.03, 0.2);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200),
+  new THREE.MeshLambertMaterial({ map: wood, color: 0xfff4f0 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// ---------- dominoes ----------
+await RAPIER.init();
+const layout = buildLayout();
+const sim = createSim(RAPIER, layout);
+const N = layout.length;
+window.domino.total = N;
+
+const palette = [0xff6a0c, 0xffa82a, 0xfff4e2, 0x22c983, 0x101018, 0xff5c90];
+const mesh = new THREE.InstancedMesh(new RoundedBoxGeometry(T, H, W, 3, 0.028),
+  new THREE.MeshStandardMaterial({ roughness: 0.42 }), N);
+mesh.castShadow = mesh.receiveShadow = true;
+mesh.frustumCulled = false;
+const tint = new THREE.Color();
+layout.forEach((d, i) => mesh.setColorAt(i, tint.setHex(palette[d.c])));
+scene.add(mesh);
+
+const now = new Float32Array(N * 7), old = new Float32Array(N * 7);
+const read = () => sim.bodies.forEach((b, i) => {
+  const p = b.translation(), q = b.rotation();
+  now.set([p.x, p.y, p.z, q.x, q.y, q.z, q.w], i * 7);
+});
+read(); old.set(now);
+const M = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1);
+function draw(f) {
+  for (let i = 0, k = 0; i < N; i++, k += 7) {
+    P.set(old[k] + (now[k] - old[k]) * f, old[k + 1] + (now[k + 1] - old[k + 1]) * f, old[k + 2] + (now[k + 2] - old[k + 2]) * f);
+    Q.fromArray(old, k + 3).slerp(Q2.fromArray(now, k + 3), f);
+    mesh.setMatrixAt(i, M.compose(P, Q, ONE));
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+// ---------- camera: a fixed flight over simulated time ----------
+const FOV = 34;
+const camera = new THREE.PerspectiveCamera(FOV, 9 / 16, 0.5, 300);
+// time, look-at x, look-at y, distance, elevation in degrees, azimuth in degrees
+const KEYS = [
+  [0, 0, 1.0, 67, 80, 0],
+  [1.0, 0, 0.9, 65, 78, 0],
+  [2.8, 0, -5.7, 18, 38, -6],
+  [4.6, 0, -3.2, 31, 38, -6],
+  [7.0, 0, 0.6, 58, 48, 0],
+  [9.3, 0, 4.0, 52, 50, 5],
+  [11.2, 0, 3.4, 39, 49, 9],
+  [13.0, 0, 0.8, 41, 57, 3],
+  [14.4, 0, 0.4, 47, 68, 0],
+  [17.5, 0, 1.0, 72, 89.9, 0]
+];
+function key(t) {
+  if (t <= KEYS[0][0]) return KEYS[0].slice(1);
+  const n = KEYS.length - 1;
+  if (t >= KEYS[n][0]) return KEYS[n].slice(1);
+  let i = 0; while (KEYS[i + 1][0] < t) i++;
+  const a = KEYS[i], b = KEYS[i + 1], h = b[0] - a[0], u = (t - a[0]) / h;
+  const slope = (j, c) => { // monotone cubic: no overshoot, no stops on the way
+    if (j === 0 || j === n) return 0;
+    const l = (KEYS[j][c] - KEYS[j - 1][c]) / (KEYS[j][0] - KEYS[j - 1][0]), r = (KEYS[j + 1][c] - KEYS[j][c]) / (KEYS[j + 1][0] - KEYS[j][0]);
+    return l * r <= 0 ? 0 : 2 * l * r / (l + r);
+  };
+  return [1, 2, 3, 4, 5].map(c => {
+    const m0 = slope(i, c) * h, m1 = slope(i + 1, c) * h, u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * a[c] + (u3 - 2 * u2 + u) * m0 + (3 * u2 - 2 * u3) * b[c] + (u3 - u2) * m1;
+  });
+}
+const RAD = Math.PI / 180;
+function aim(t) {
+  const [x, y, dist, el, az] = key(t);
+  // on windows narrower than 9:16 step back so the whole width stays visible
+  const d = dist * Math.max(1, (9 / 16) / camera.aspect);
+  const e = el * RAD, a = az * RAD, ce = Math.cos(e), se = Math.sin(e);
+  camera.position.set(x + Math.sin(a) * ce * d, se * d, -y + Math.cos(a) * ce * d);
+  camera.up.set(-Math.sin(a) * se, ce, -Math.cos(a) * se);
+  camera.lookAt(x, 0, -y);
+}
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- loop: fixed physics steps, so every load plays the same ----------
+const advance = () => { old.set(now); sim.step(); read(); };
+const report = () => { window.domino.fallen = sim.count(); window.domino.seconds = Math.round(sim.time * 1000) / 1000; };
+aim(0); draw(1); renderer.render(scene, camera);
+
+let last = null, acc = 0;
+function frame(ms) {
+  if (last !== null) acc += Math.min((ms - last) / 1000, 0.25);
+  last = ms;
+  let moved = false;
+  while (acc >= STEP) { advance(); acc -= STEP; moved = true; }
+  if (moved) report();
+  const f = acc / STEP;
+  draw(f); aim(Math.max(0, sim.time - STEP + acc));
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

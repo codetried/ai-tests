@@ -1,0 +1,23 @@
+name: New test
+description: Propose a small engineering task
+title: "[Test] "
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: Prompt and visible result
+    validations:
+      required: true
+  - type: textarea
+    id: score
+    attributes:
+      label: Scorer and progressively harder conditions
+      description: How will you keep the result deterministic and finish in minutes?
+    validations:
+      required: true
+  - type: textarea
+    id: safety
+    attributes:
+      label: Execution limits and isolation
+    validations:
+      required: true

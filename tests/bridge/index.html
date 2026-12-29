@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridge test</title>
+<style>
+*{margin:0}body{display:grid;place-items:center;min-height:100dvh;background:#101b24;color:white;font:18px system-ui}
+canvas{display:block;width:min(56.25dvh,100vw);height:auto}
+</style>
+</head>
+<body>
+<canvas id="film" width="1080" height="1920"></canvas>
+<script type="module">
+import {start} from './scene.mjs'
+window.ready=start().catch(e=>{document.body.textContent=e.message;throw e})
+</script>
+</body></html>

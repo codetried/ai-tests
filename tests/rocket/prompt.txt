@@ -1,0 +1,155 @@
+# Catch, the storm round: write the autopilot that brings a rocket booster back to its launch tower
+
+A booster falls towards a launch tower. You control its engine. The tower's two arms catch it by two pins near its top.
+Write the autopilot. It is flown on 30 hidden missions; the score is the number of catches, and the tie-break is the mean
+fuel left over the caught missions.
+
+## What to submit
+
+One JavaScript ES module, at most 64 KiB of UTF-8, exporting a synchronous function:
+
+```js
+export function createPilot(mission) {
+  return function step(obs) {
+    return {throttle: 0, gimbal: 0, ignite: false};
+  };
+}
+```
+
+- `createPilot(mission)` is called once per mission, then `step(obs)` is called at 20 Hz, starting at t = 0.
+- No imports, network, files, `Date`, `performance` or `Math.random`. Every mission runs in a fresh JavaScript engine (QuickJS):
+  nothing is shared between missions.
+- An exception, a command that is not finite, or going over a budget is a crash of that mission.
+
+Answer with exactly one code block that holds the whole module.
+
+## Coordinates and units
+
+SI units, angles in radians. The world is a vertical plane. `x` is horizontal, `y` is up, the ground is `y = 0`.
+`x = 0` is the middle of the space between the arms; the tower stands at negative `x`.
+`angle` is the tilt of the booster's axis from vertical, positive when the top leans towards +x (clockwise on a picture with
++x to the right). `omega` is its rate, with the same sign. The axis unit vector (bottom to top) is `a = (sin angle, cos angle)`;
+the sideways unit vector is `n = (cos angle, -sin angle)`. `x`, `y`, `vx`, `vy` describe the centre of mass.
+
+## The booster
+
+| Constant | Value |
+|---|---|
+| gravity g | 9.81 m/s^2 |
+| dry mass | 30000 kg |
+| mass | dry mass + fuel |
+| moment of inertia | mass * 135 m^2 |
+| maximum thrust | 700000 N |
+| specific impulse | 300 s (fuel flow = thrust / (300 * 9.81) kg/s) |
+| throttle | 0, or 0.4 to 1 of maximum thrust |
+| throttle rate while lit | at most 1 per second |
+| gimbal angle | at most 0.139626 rad (8 degrees) either way |
+| gimbal rate | at most 0.349066 rad/s (20 degrees/s) |
+| ignitions | at most 3 per mission |
+| body width | 4 m (half-width 2 m) |
+| bottom end and engine pivot | 16 m below the centre of mass, on the axis |
+| top end | 24 m above the centre of mass |
+| catch pins | 17 m above the centre of mass along the axis, tips 3 m to each side of the axis |
+| axial drag constant kA | 6 kg/m |
+| sideways drag constant kN | 90 kg/m |
+| centre of pressure | p = 4 m above the centre of mass |
+| angular damping D | 150000 N m s |
+
+## Commands
+
+`step` returns `{throttle, gimbal, ignite}`. `throttle` and `gimbal` must be finite numbers; `ignite` is a boolean (it may be left out).
+The command takes effect at once and holds until the next call.
+
+- `gimbal`: the target gimbal angle in radians, clipped to the limit. The actual angle moves towards it at the gimbal rate,
+  whether the engine is lit or not.
+- Engine off: `ignite: true` lights it if an ignition and fuel are left. The throttle jumps from 0 to 0.4 and then moves
+  towards `throttle` (clipped to 0.4..1; 0 or less means 0.4). With `ignite` not true the engine stays off, whatever `throttle` says.
+- Engine lit: `throttle <= 0` shuts it down at once (thrust jumps to 0). A positive `throttle` is clipped to 0.4..1 and the
+  actual throttle moves towards it at the throttle rate. `ignite` is ignored.
+- With no fuel left the engine shuts down.
+
+## Equations of motion
+
+Fixed time step dt = 1/60 s; `step` is called before every 3rd physics step. Each physics step does, in this order:
+
+1. Gimbal angle and, if lit, throttle move towards their targets by at most rate * dt.
+2. `T` = throttle * 700000 N if lit, else 0 (also 0 during a loss of thrust, see Missions).
+3. With `w` = wind speed along x at the start of the step, the air velocity of the body is `(rx, ry) = (vx - w, vy)`.
+   `along = rx*sin(angle) + ry*cos(angle)`; `across = rx*cos(angle) - ry*sin(angle) + p*omega`.
+   `dragAlong = -kA*along*|along|`; `dragAcross = -kN*across*|across|`.
+4. Forces (`d` = gimbal angle):
+   `Fx = T*sin(angle + d) + dragAlong*sin(angle) + dragAcross*cos(angle)`
+   `Fy = T*cos(angle + d) + dragAlong*cos(angle) - dragAcross*sin(angle) - mass*g`
+   `torque = -T*16*sin(d) + p*dragAcross - D*omega` (positive turns the top towards +x)
+5. `ax = Fx/mass`, `ay = Fy/mass`, `alpha = torque/inertia`. Then
+   `x += vx*dt + ax*dt^2/2`, `y += vy*dt + ay*dt^2/2`, `angle += omega*dt + alpha*dt^2/2`,
+   `vx += ax*dt`, `vy += ay*dt`, `omega += alpha*dt`.
+6. Fuel drops by `T / (300 * 9.81) * dt`.
+
+So a positive gimbal angle pushes the engine end towards +x and turns the top towards -x.
+
+## The tower, the catch and the crash
+
+- Arm height: y = 60 m. A catch is judged at the first moment the pin point (on the axis, 17 m above the centre of mass,
+  `yPin = y + 17*cos(angle)`) passes 60 m going down. The motion inside a step is checked, so nothing passes through.
+- Caught: at that moment both pin tips have |x| <= 6 m, and the centre of mass has a downward speed of at most 3 m/s,
+  |vx| at most 1.5 m/s, |angle| at most 0.069813 rad (4 degrees) and |omega| at most 0.069813 rad/s (4 degrees/s).
+  All limits are on the true state, not on the measured one.
+- Pin tips: `(x + 17*sin(angle) +- 3*cos(angle), y + 17*cos(angle) -+ 3*sin(angle))`.
+- Crash: the first crossing misses or breaks a limit; any part of the booster (the 4 m by 40 m rectangle or a pin tip)
+  touches the ground, or the tower (the rectangle x -24 to -14, y 0 to 80) before or at that moment;
+  or 60 s pass without a catch. The arms themselves are not an obstacle.
+
+## Missions
+
+All values are drawn uniformly from these ranges:
+
+| Quantity | Range |
+|---|---|
+| start x | 30 to 110 m |
+| start y | 420 to 560 m |
+| start vx | -8 to 8 m/s |
+| start vy | -80 to -60 m/s |
+| start angle | -12 to 12 degrees |
+| start omega | -2 to 2 degrees/s |
+| start fuel | 5500 to 6500 kg |
+
+The engine starts off, gimbal 0, 3 ignitions left. The wind rises from round to round: six rounds with a steady wind of
+8, 10, 12, 14, 16, 18 m/s, five hidden missions in each, 30 in total. The score is the number of catches in all rounds.
+
+- Wind: `w(t) = steady + sum of 3 terms amplitude*sin(2*pi*t/period + phase)`. |steady| is exactly the wind of the round, in either
+  direction. Each amplitude is 0.5 to 1.5 m/s times (wind of the round / 8), period 3 to 12 s, phase 0 to 2 pi.
+- Noise in every mission: independent normal noise is added at every call to x and y (standard deviation 0.3 m), vx and vy (0.2 m/s),
+  angle (0.3 degrees) and omega (0.3 degrees/s).
+- One loss of thrust in every mission: once the engine has been lit for a total of 2 to 8 s, thrust is zero for the next 0.3 to 0.7 s of
+  engine-on time. The engine still counts as lit, the throttle still moves, no fuel is used and no ignition is spent.
+
+The wind and the round are not given to the pilot.
+
+## Input
+
+`mission` holds the constants above, the same for every mission:
+
+```json
+{"dt":0.016666666666666666,"controlEvery":3,"timeLimit":60,"g":9.81,"g0":9.81,"dryMass":30000,"isp":300,"thrustMax":700000,"throttleMin":0.4,"throttleRate":1,"gimbalMax":0.13962634015954636,"gimbalRate":0.3490658503988659,"maxIgnitions":3,"radius":2,"engineBelow":16,"topAbove":24,"pinAbove":17,"pinHalf":3,"gyration2":135,"dragAxial":6,"dragLateral":90,"pressureAbove":4,"angularDamping":150000,"armHeight":60,"armHalfOpening":6,"tower":{"x0":-24,"x1":-14,"height":80},"limits":{"down":3,"sideways":1.5,"angle":0.06981317007977318,"rate":0.06981317007977318},"noise":{"x":0.3,"y":0.3,"vx":0.2,"vy":0.2,"angle":0.005235987755982988,"omega":0.005235987755982988}}
+```
+
+`obs` holds: `t` (s), `x`, `y` (m), `vx`, `vy` (m/s), `angle` (rad), `omega` (rad/s), `fuel` (kg), `lit` (boolean),
+`throttle` (actual, 0..1), `gimbal` (actual, rad), `ignitionsLeft`. The six motion values carry noise; the rest are exact.
+
+One worked example, the first call of a practice mission:
+
+```js
+obs = {"t":0,"x":80.166,"y":420.383,"vx":0.439,"vy":-60.379,"angle":0.196,"omega":-0.015,"fuel":6112.839,"lit":false,"throttle":0,"gimbal":0,"ignitionsLeft":3}
+// returning this lights the engine, which then runs up from 0.4 towards 0.6, and starts the gimbal moving:
+return {throttle: 0.6, gimbal: 0.02, ignite: true};
+```
+
+## Execution budget
+
+The engine's interrupt check is counted; one check happens about every 5,000 loop iterations of a simple loop. Limits:
+2000 checks to load the module, 2000 for `createPilot`, 200 for each `step` call. Memory 32 MiB,
+stack 512 KiB. Going over is a crash of that mission.
+
+
+You have no tools and no files here. Ask nothing.

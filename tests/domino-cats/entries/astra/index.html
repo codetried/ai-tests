@@ -1,0 +1,415 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lucky Cat</title>
+<style>
+  html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#cea579 }
+  canvas { display:block; width:100%; height:100% }
+</style>
+</head>
+<body>
+<script>window.domino = { fallen: 0, total: 300, seconds: 0 };</script>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js';
+
+// X and Z span the floor. Angles run clockwise from the top of the picture.
+// Space the tiles by arc length along each cubic, then mirror the two branches.
+function pattern(){
+  const tiles=[];
+  let row,side=1;
+  function line(label,ink) {
+    row={label:label+(side<0?'L':''),ink,pts:[]};
+  }
+  function p(x,z,a,c=row.ink){row.pts.push({x,z,a,c});}
+  function end(){
+    const pts=row.pts;
+    pts.forEach(({x,z,a,c},i)=>{
+      const u=pts[Math.max(i-1,0)],v=pts[Math.min(i+1,pts.length-1)];
+      const dir = a==null?Math.atan2(v.x-u.x,u.z-v.z):a*Math.PI/180;
+      tiles.push({x:x*side,z,a:dir*side,c,id:row.label+i});
+    });
+  }
+  function curve(n,bx,bz,cx,cz,dx,dz,ink){
+    let {x,z}=row.pts.at(-1),d=[0],samples=[];
+    for(let i=0;i<=100;i++){
+      const t=i/100,s=1-t;
+      let q=(a,b,c,e)=>a*s*s*s+3*b*s*s*t+3*c*s*t*t+e*t*t*t;
+      let X=q(x,bx,cx,dx),Z=q(z,bz,cz,dz);
+      if(i)d.push(d[i-1]+Math.hypot(X-samples[i-1][0],Z-samples[i-1][1]));
+      samples.push([X,Z]);
+    }
+    for(let j=1;j<=n;j++){
+      let m=d[100]*j/n,k=d.findIndex(h=>h>=m-1e-8),f=(m-d[k-1])/(d[k]-d[k-1]);
+      p(...samples[k].map((x,i)=>x*f+samples[k-1][i]*(1-f)),null,ink);
+    }
+  }
+  line('bell','gold');
+  p(-1,20,90,'dark');p(0,20,90,'dark');p(1,20,96,'dark');
+  curve(6,4.4,20,2.7,23.1,0,23);
+  curve(8,-4.1,23,-4.4,17.1,0,17.1);
+  p(0,16.1,0);
+  end();
+  for(side of [1,-1]){
+    line('ribbon','red');
+    p(.64,15.1,34);p(1.48,14.55,70);
+    curve(8,4,14.4,8.5,15,9.85,12.05);
+    p(10.08,11.05,4);
+    end();
+    line('chin','dark');
+    p(9.42,10.05,-39);p(8.43,10.05,-102);
+    curve(6,6,11.4,3.8,11.85,2.46,11.85);p(1.45,11.59,-55);p(.91,10.68,-8);
+    end();
+    line('head','dark');
+    p(10.76,10.05,43);
+    curve(5,13,9,15.15,8.75,15.45,6);
+    row.pts.at(-1).a=1;p(15.94,5,10);p(15.9,4,5);p(16,3,0);
+    p(16,2,0);p(16,1,0);p(16,0,0);
+    p(15.9,-1,-8);p(15.65,-2,-18);p(15.25,-3,-23);
+    curve(11,12.8,-7,14.7,-10,14.3,-14);
+    curve(5,14,-17.5,13.2,-17.8,10.4,-15.55,'pink');
+    curve(7,8,-13.7,6.6,-10.65,4.9,-10.8);
+    p(3.77,-11,-85);p(2.62,-11,-95);p(1.46,-10.63,-133);p(.89,-9.6,-173);
+    end();
+    line('low','dark');
+    p(15.62,8.35,89);
+    curve(9,18,8.4,21.7,10.1,23.6,11.8);
+    end();
+    line('mid','dark');
+    p(16.82,3.96,63);
+    curve(8,19.5,4,22,4.5,24.8,5.25);
+    end();
+    line('high','dark');
+    p(16.95,.06,58);
+    curve(8,19,-1,22,-1.7,24.6,-2);
+    end();
+    line('muzzle','blush');
+    p(14.68,5.15,-45);
+    curve(8,12,5.6,8.7,5,6.6,5.25);
+    curve(7,5.5,9.1,2.6,8.5,.75,5.45,'dark');
+    p(.68,4.48,0,'pink');
+    p(.92,3.52,25,'pink');
+    p(1.55,2.8,54,'pink');
+    end();
+    line('eye','gold');
+    p(14.55,-1.82,-60);
+    curve(5,12,-2.5,12,-5.7,10,-6.42,'dark');
+    curve(10,4.5,-8.7,2.2,-2.5,5.75,.35,'jade');
+    curve(9,9.5,3.25,13.3,-1.9,9.5,-4.32,'jade');
+    curve(6,7,-6.2,5,-2,7.95,-1.4,'dark');
+    end();
+  }
+  return tiles;
+}
+
+// Only the first tile gets an impulse. All other bodies wake through contact.
+function simulation(R,tiles){
+ const W=1.22,H=2.46,T=.29,dt=1/120;
+ const world=new R.World({x:0,y:-46,z:0});
+ world.timestep=dt;
+ world.numSolverIterations=6;
+ world.createCollider(R.ColliderDesc.cuboid(100,1,100).setTranslation(0,-1,0).setFriction(.82));
+ const bodies=tiles.map(({x,z,a})=>{
+   const body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x,H/2,z)
+    .setRotation({x:0,y:-Math.sin(a/2),z:0,w:Math.cos(a/2)}).setSleeping(true));
+   world.createCollider(R.ColliderDesc.cuboid(W/2,H/2,T/2).setFriction(.46),body);
+   return body;
+ });
+ const first=bodies[0],start=first.translation();
+ const push=()=>first.applyImpulseAtPoint({x:1.55,y:0,z:0},{x:start.x,y:2.25,z:start.z},true);
+ return {world,bodies,W,H,T,dt,push};
+}
+// Quarter-sawn boards. A warped grain field runs continuously within each plank.
+let seed=7251;
+function random() {
+  seed=Math.imul(seed,1664525)+1013904223>>>0;
+  return seed/4294967296;
+}
+
+function maple(){
+  const n=2048, strip=n/8, canvas=document.createElement('canvas');
+  canvas.width=canvas.height=n;
+  const ctx=canvas.getContext('2d'), pixels=ctx.createImageData(n,n);
+  const noise=Float32Array.from({length:65536},()=>random()-.5);
+  function grain(x){
+    const i=Math.floor(x), f=x-i;
+    return noise[i&65535]+(noise[(i+1)&65535]-noise[i&65535])*f*f*(3-2*f);
+  }
+  for(let b=0;b<8;b++){
+    const start=Math.floor(n*random());
+    const joint=720+Math.floor(random()*680);
+    for(let section=0;section<2;section++){
+      const left=section?joint:0, right=section?n:joint;
+      const shift=65000*random(), tint=(random()-.5)*16, warmth=8*random()-4;
+      for(let x=left;x<right;x++){
+        const w=x+shift;
+        const drift=16*grain(w*.0025)+3*grain(w*.009)+.63*grain(w*.038);
+        const saw=grain(w*.0034)*2;
+        const edge=Math.min(x-left,right-x-1);
+        for(let y=0;y<strip;y++){
+          const u=y+drift+shift+.023*y*grain(w*.004+y*.012);
+          const cut=u+.038*grain(w*.005)*y+1.6*grain(w*.009+u*.026);
+          const rings=cut*.29+2.7*grain(u*.018)+saw;
+          const stripe=grain(rings);
+          const fibers=grain(cut*1.1);
+          let l=tint+grain(u*.042)*13+stripe*11+fibers*8
+            -10*Math.pow(.5+.5*Math.cos(rings*2),9)
+            +grain(w*.12+cut*1.2)*5+(random()-.5)*6;
+          if(y===0||edge===0)l-=46;
+          else if(y===strip-1||edge===1)l-=17;
+          else if(y===1||edge===2)l+=10;
+          const k=4*((y+strip*b)*n+((start+x)%n));
+          pixels.data[k]=207+l;
+          pixels.data[k+1]=160+l*1.06+warmth;
+          pixels.data[k+2]=112+l+warmth;
+          pixels.data[k+3]=255;
+        }
+      }
+    }
+  }
+  ctx.putImageData(pixels,0,0);
+  const map=new THREE.CanvasTexture(canvas);
+  map.wrapS=map.wrapT=THREE.RepeatWrapping;
+  map.repeat.setScalar(200/51);
+  map.rotation=-.18;
+  map.colorSpace=THREE.SRGBColorSpace;
+  map.anisotropy=4;
+  return map;
+}
+
+// Soft foliage in the light at the edges of the floor.
+function sunlight(){
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=1024;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#fff';
+  ctx.fillRect(0,0,1024,1024);
+  function branch(x,y,angle,length,level){
+    const u=x+Math.cos(angle)*length, v=y+Math.sin(angle)*length;
+    ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(u,v);
+    ctx.lineWidth=level*1.4;
+    ctx.stroke();
+    if(level>1){
+      branch(u,v,angle+.18+.56*random(),length*.76,level-1);
+      branch(u,v,angle-.18-.62*random(),length*.76,level-1);
+    }
+    if(level<4){
+      ctx.beginPath();ctx.ellipse(u,v,12+random()*28,6+random()*5,angle,0,Math.PI*2);ctx.fill();
+    }
+  }
+  ctx.fillStyle=ctx.strokeStyle='#898c9b';
+  branch(90,40,.72,135,6);
+  branch(590,-30,1.9,100,5);
+  branch(900,990,-2.36,103,6);
+  branch(285,1070,-1.37,90,5);
+  ctx.filter='blur(12px)';
+  ctx.drawImage(canvas,0,0);
+  const light=ctx.createRadialGradient(495,476,87,512,512,560);
+  light.addColorStop(0,'rgba(40,20,16,0)');
+  light.addColorStop(.58,'rgba(56,24,18,.10)');
+  light.addColorStop(1,'rgba(42,19,10,.53)');
+  ctx.fillStyle=light;
+  ctx.fillRect(0,0,1024,1024);
+  return new THREE.CanvasTexture(canvas);
+  tex.colorSpace=THREE.SRGBColorSpace;
+
+
+}
+const ready=RAPIER.init();
+const scene=new THREE.Scene();
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+const camera=new THREE.PerspectiveCamera(42,1,.25,220);
+function resize(){
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1440/innerWidth, 2560/innerHeight));
+  renderer.setSize(innerWidth,innerHeight,false);
+}
+resize();
+
+
+const sky=new THREE.HemisphereLight(0xfff9f1,0xf5c1a2,1.67);
+const key=new THREE.DirectionalLight(0xffefda,2.16);
+key.position.set(-25,46,-19);
+key.castShadow=true;
+Object.assign(key.shadow.camera,{left:-32,right:32,top:32,bottom:-32,near:12,far:100});
+key.shadow.mapSize.set(2048,2048);
+key.shadow.normalBias=.027;
+key.shadow.bias=-.00015;
+key.shadow.radius=3.6;
+const fill=new THREE.DirectionalLight(0xcfe8ff,1.05);
+fill.position.set(6,5,9);
+scene.add(key,sky,fill);
+
+const floorMat=new THREE.MeshPhongMaterial({map:maple(),specular:0x120f0c,shininess:13});
+const shade=sunlight();
+floorMat.onBeforeCompile=shader=>{
+  shader.uniforms.sunprint={value:shade};
+  shader.fragmentShader='uniform sampler2D sunprint;\n'+shader.fragmentShader
+    .replace('#include <opaque_fragment>',`
+      outgoingLight *= texture2D(sunprint, (vUv-.5)*(200./124.)+.5).rgb;
+      #include <opaque_fragment>`);
+};
+floorMat.defines={USE_UV:1};
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200),floorMat);
+floor.rotation.x=-Math.PI/2;
+floor.receiveShadow=true;
+scene.add(floor);
+
+await ready;
+const tiles=pattern();
+const {world,bodies,W,H,T,dt,push}=simulation(RAPIER,tiles);
+
+// Bevel the edges while retaining the exact outer dimensions of each cuboid.
+function enamel(){
+  const geo=new THREE.BoxGeometry(W,H,T,5,5,5);
+  const pos=geo.attributes.position,norm=geo.attributes.normal,r=.059;
+  const half=new THREE.Vector3(W/2,H/2,T/2);
+  const core=half.clone().addScalar(-r);
+  for(let i=0;i<pos.count;i++){
+    const p=new THREE.Vector3().fromBufferAttribute(pos,i).divide(half);
+    const center=core.clone().multiply(new THREE.Vector3(Math.sign(p.x),Math.sign(p.y),Math.sign(p.z)));
+    const normal=new THREE.Vector3(...p.toArray().map(c=>Math.sign(c)*Math.max(0,Math.abs(c)-.201))).normalize();
+    const pt=center.addScaledVector(normal,r);
+    pos.setXYZ(i,pt.x,pt.y,pt.z);
+    norm.setXYZ(i,normal.x,normal.y,normal.z);
+  }
+  return geo;
+}
+
+// Inlaid pips, a dividing groove and a brass spinner on both broad faces.
+const coat=new THREE.MeshPhongMaterial({specular:0x30363c,shininess:62});
+coat.onBeforeCompile=shader=>{
+  shader.vertexShader='varying vec3 tilePos; varying float number; attribute float code;\n'+
+    shader.vertexShader.replace('#include <begin_vertex>',`
+      tilePos=position; number=code;
+      #include <begin_vertex>`);
+  shader.fragmentShader=`
+    varying vec3 tilePos;
+    varying float number;
+    float disk(vec2 p,float r,float blur){
+      return 1.-smoothstep(r-blur,r+blur,length(p));
+    }
+  `+shader.fragmentShader.replace('#include <color_fragment>',`
+    #include <color_fragment>
+    vec2 p=tilePos.xy;
+    float blur=clamp(.65*length(fwidth(p)),.004,.068);
+    vec2 q=vec2(p.x,abs(p.y)-.61);
+    float k=p.y>0.?floor(number/10.):mod(number,10.);
+    float dots=0.;
+    if(mod(k,2.)>.5) dots=disk(q,.09,blur);
+    if(k>1.5) dots+=disk(q-.29*sign(q.x),.088,blur);
+    if(k>3.5) dots+=disk(q-vec2(.29,-.29)*sign(q.x),.088,blur);
+    if(k>5.5) dots+=disk(vec2(abs(q.x)-.29,q.y),.088,blur);
+    float front=smoothstep(.139,.145,abs(tilePos.z));
+    vec3 ivory=vec3(.98,.825,.55);
+    vec3 pip=diffuseColor.g>.42?vec3(.042,.026,.032):ivory;
+    diffuseColor.rgb=mix(diffuseColor.rgb,pip,front*dots*.86);
+    diffuseColor.rgb*=1.-.7*front*(1.-smoothstep(.006,.018+blur,abs(p.y)));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.51,.086),front*disk(p,.048,blur));
+    diffuseColor.rgb*=.52+.48*smoothstep(-1.23,.24,p.y);
+  `);
+};
+const geo=enamel();
+geo.setAttribute('code',new THREE.InstancedBufferAttribute(Float32Array.from(tiles,()=>
+  10*(1+Math.floor(random()*6))+(1+Math.floor(random()*6))),1));
+const pieces=new THREE.InstancedMesh(geo,coat,tiles.length);
+pieces.castShadow=pieces.receiveShadow=true;
+pieces.frustumCulled=false;
+const palette={dark:0x152e48,red:0xcf2040,blush:0xff9674,jade:0x009b8e,gold:0xffac16,pink:0xf24666};
+tiles.forEach(({c,id},i)=>{
+  let tint=palette[c];
+  if(/^eyeL?2[012]$/.test(id)) tint=0x40d8bd;
+  if(/^eyeL?26$/.test(id)) tint=0xfff4d0;
+  pieces.setColorAt(i,new THREE.Color(tint));
+});
+scene.add(pieces);
+
+// Contact shading is projected from the lower surface of each moving body.
+const soft=new THREE.ShaderMaterial({
+  transparent:true,depthWrite:false,side:THREE.BackSide,
+  vertexShader:`
+    varying vec2 offset;
+    varying vec2 size;
+    void main(){
+      vec3 x=instanceMatrix[0].xyz,y=instanceMatrix[1].xyz,z=instanceMatrix[2].xyz;
+      vec2 axis=normalize(x.xz+vec2(.0001,0.));
+      vec2 perp=vec2(-axis.y,axis.x);
+      size=vec2(.61*length(x.xz)+1.23*abs(dot(y.xz,axis)),1.23*abs(dot(y.xz,perp))+.145*length(z.xz));
+      offset=position.xy*(2.*size+2.);
+      vec2 point=instanceMatrix[3].xz+axis*offset.x+perp*offset.y;
+      gl_Position=projectionMatrix*viewMatrix*vec4(point.x,.008,point.y,1.);
+    }`,
+  fragmentShader:`
+    varying vec2 offset;
+    varying vec2 size;
+    void main(){
+      vec2 d=max(abs(offset)-size+.055,0.);
+      gl_FragColor=vec4(.083,.039,.028,.30*exp(-5.*length(d))+.105*exp(-2.*length(d)));
+    }`
+});
+const contacts=new THREE.InstancedMesh(new THREE.PlaneGeometry(),soft,tiles.length);
+contacts.instanceMatrix=pieces.instanceMatrix;
+contacts.frustumCulled=false;
+scene.add(contacts);
+
+const matrix=new THREE.Matrix4(),unit=new THREE.Vector3(1,1,1);
+const quat=new THREE.Quaternion();
+function readBodies(){
+  let fallen=0;
+  for(let i=0;i<bodies.length;i++){
+    const body=bodies[i], rot=body.rotation();
+    if(1-2*(rot.x*rot.x+rot.z*rot.z)<Math.SQRT1_2) fallen++;
+    pieces.setMatrixAt(i,matrix.compose(body.translation(),quat.copy(rot),unit));
+  }
+  pieces.instanceMatrix.needsUpdate=true;
+  window.domino.fallen=fallen;
+}
+// Framing follows the bell, then the two spreading waves and the eyes.
+const smooth=(a,b,t)=>{
+  const x=THREE.MathUtils.clamp((t-a)/(b-a),0,1);
+  return x*x*(3-2*x);
+};
+function frame(t){
+  const approach=smooth(-2.2,-.12,t), rise=smooth(.6,5.1,t);
+  const close=approach*(1-rise);
+  const eyes=smooth(5.8,8.85,t)*(1-smooth(8.85,11.8,t));
+  const overhead=smooth(8.65,11.8,t);
+  const span=60*Math.pow(1/6,close)-23*eyes;
+  const z=3+(16.8-7*smooth(.85,3.8,t))*close-6*eyes;
+  const angle=close*1.04+.32*rise*(1-overhead);
+  const yaw=-.78+.96*smooth(.2,4.7,t);
+  const d=span/(2*Math.tan(camera.fov*Math.PI/360)*Math.min(camera.aspect,1.15));
+  const h=1.1*close;
+  camera.position.set(d*Math.sin(angle)*Math.sin(yaw),h+d*Math.cos(angle),z+d*Math.sin(angle)*Math.cos(yaw));
+  camera.up.set(0,Math.sin(angle),-Math.cos(angle)*Math.pow(1-close,2));
+  camera.lookAt(0,h,z);
+  renderer.render(scene,camera);
+}
+readBodies();
+frame(-3.35);
+let then=0, time=-3.35, tick=0;
+window.addEventListener('resize',()=>{ resize(); frame(time); });
+function animate(now){
+  const elapsed=then?Math.min((now-then)*.001,.64):0;
+  then=now;
+  time+=elapsed*(time<0?1:.66);
+  const target=Math.min(1440,Math.floor(time/dt));
+  if(tick<target){
+    if(tick===0) push();
+    while(tick<target){ world.step(); tick++; }
+    readBodies();
+    window.domino.seconds=tick*dt;
+  }
+  frame(time);
+  if(tick<1440) requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

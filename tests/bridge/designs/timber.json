@@ -1,0 +1,43 @@
+{
+  "nodes": [
+    {"x":0,"y":0},
+    {"x":4,"y":0},
+    {"x":8,"y":0},
+    {"x":12,"y":0},
+    {"x":16,"y":0},
+    {"x":20,"y":0},
+    {"x":24,"y":0},
+    {"x":0,"y":-4},
+    {"x":4,"y":-4},
+    {"x":8,"y":-4},
+    {"x":12,"y":-4},
+    {"x":16,"y":-4},
+    {"x":20,"y":-4},
+    {"x":24,"y":-4}
+  ],
+  "beams": [
+    {"a":0,"b":1,"material":"road"},
+    {"a":1,"b":2,"material":"road"},
+    {"a":2,"b":3,"material":"road"},
+    {"a":3,"b":4,"material":"road"},
+    {"a":4,"b":5,"material":"road"},
+    {"a":5,"b":6,"material":"road"},
+    {"a":7,"b":8,"material":"steel"},
+    {"a":1,"b":8,"material":"steel"},
+    {"a":0,"b":8,"material":"steel"},
+    {"a":8,"b":9,"material":"wood"},
+    {"a":2,"b":9,"material":"wood"},
+    {"a":1,"b":9,"material":"wood"},
+    {"a":9,"b":10,"material":"wood"},
+    {"a":3,"b":10,"material":"wood"},
+    {"a":2,"b":10,"material":"wood"},
+    {"a":10,"b":11,"material":"wood"},
+    {"a":4,"b":11,"material":"wood"},
+    {"a":4,"b":10,"material":"wood"},
+    {"a":11,"b":12,"material":"wood"},
+    {"a":5,"b":12,"material":"steel"},
+    {"a":5,"b":11,"material":"wood"},
+    {"a":12,"b":13,"material":"steel"},
+    {"a":6,"b":12,"material":"steel"}
+  ]
+}

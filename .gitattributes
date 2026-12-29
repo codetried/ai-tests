@@ -1,0 +1,8 @@
+* text=auto eol=lf
+tests/*/prompt.txt -text
+tests/*/entries/** -text
+tests/rocket/sim/** -text
+tests/bridge/physics.mjs -text
+tests/bridge/config.mjs -text
+tests/bridge/validate.mjs -text
+tests/bridge/designs/*.json -text

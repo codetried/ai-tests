@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cat Domino Run</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #efe6d8;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+</style>
+</head>
+<body>
+<script>
+  window.domino = { fallen: 0, total: 300, seconds: 0 };
+</script>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js';
+
+// ============================================================================
+// Constants & Palette
+// ============================================================================
+const DOMINO_H = 0.62;
+const DOMINO_W = 0.34;
+const DOMINO_T = 0.10;
+const FIXED_DT = 1 / 120;
+const PUSH_STEP = 18; // 0.15s settle before the single push on domino #0
+const FALLEN_COS_THRESHOLD = Math.SQRT1_2; // cos(45 deg)
+
+const COLORS = {
+  ivory:   0xf7f2e7, // Head outline & outer ears
+  white:   0xfffdf8, // Whiskers
+  pink:    0xf287a0, // Inner ears
+  nose:    0xef5b82, // Triangle nose
+  emerald: 0x22b886, // Cat eyes
+  pupil:   0x1a1e28, // Vertical pupils
+  mouth:   0x252a36, // Smile
+  brow:    0x9aa4b4, // Soft tabby brows
+  bridge:  0xe8dbc8, // Soft nose bridge
+};
+
+// ============================================================================
+// Deterministic PRNG (Mulberry32) for procedural wooden floor texture
+// ============================================================================
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ============================================================================
+// Hermite / Cubic Bezier Cat-Face Layout Generator (Exactly 300 Dominoes)
+// ============================================================================
+function norm2(x, z) {
+  const l = Math.hypot(x, z) || 1;
+  return [x / l, z / l];
+}
+
+function rot2(dx, dz, rad) {
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  const rx = -dz;
+  const rz = dx;
+  return norm2(dx * c + rx * s, dz * c + rz * s);
+}
+
+function evalBezier(p0, p1, p2, p3, t) {
+  const u = 1 - t;
+  const x = u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0];
+  const z = u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1];
+  const dx = 3 * u * u * (p1[0] - p0[0]) + 6 * u * t * (p2[0] - p1[0]) + 3 * t * t * (p3[0] - p2[0]);
+  const dz = 3 * u * u * (p1[1] - p0[1]) + 6 * u * t * (p2[1] - p1[1]) + 3 * t * t * (p3[1] - p2[1]);
+  const [nx, nz] = norm2(dx, dz);
+  return { x, z, dx: nx, dz: nz };
+}
+
+function sampleBeziers(beziers, count) {
+  const samples = [];
+  const SUB = 120;
+  let totalLen = 0;
+  let prev = null;
+  for (let b = 0; b < beziers.length; b++) {
+    const [p0, p1, p2, p3] = beziers[b];
+    for (let i = b === 0 ? 0 : 1; i <= SUB; i++) {
+      const pt = evalBezier(p0, p1, p2, p3, i / SUB);
+      if (prev) totalLen += Math.hypot(pt.x - prev.x, pt.z - prev.z);
+      samples.push({ ...pt, s: totalLen });
+      prev = pt;
+    }
+  }
+  const out = [];
+  for (let k = 1; k <= count; k++) {
+    const targetS = (k / count) * totalLen;
+    let lo = 0;
+    let hi = samples.length - 1;
+    while (lo < hi - 1) {
+      const mid = (lo + hi) >> 1;
+      if (samples[mid].s < targetS) lo = mid;
+      else hi = mid;
+    }
+    const a = samples[lo];
+    const b = samples[hi];
+    const frac = b.s - a.s > 1e-9 ? (targetS - a.s) / (b.s - a.s) : 0;
+    const x = a.x + (b.x - a.x) * frac;
+    const z = a.z + (b.z - a.z) * frac;
+    const [dx, dz] = norm2(a.dx + (b.dx - a.dx) * frac, a.dz + (b.dz - a.dz) * frac);
+    out.push({ x, z, dx, dz });
+  }
+  return out;
+}
+
+function hermite(p0, d0, h0, p1, d1, h1) {
+  const [n0x, n0z] = norm2(d0[0], d0[1]);
+  const [n1x, n1z] = norm2(d1[0], d1[1]);
+  return [
+    p0,
+    [p0[0] + n0x * h0, p0[1] + n0z * h0],
+    [p1[0] - n1x * h1, p1[1] - n1z * h1],
+    p1,
+  ];
+}
+
+function buildCatLayout() {
+  const list = [];
+
+  function pushDom(x, z, dx, dz, color) {
+    const [nx, nz] = norm2(dx, dz);
+    list.push({ x, z, dx: nx, dz: nz, color });
+    return list.length - 1;
+  }
+
+  function addCurveFrom(startIdx, beziers, count, color) {
+    const pts = sampleBeziers(beziers, count);
+    let last = startIdx;
+    for (const p of pts) {
+      last = pushDom(p.x, p.z, p.dx, p.dz, color);
+    }
+    return { last };
+  }
+
+  function splitFrom(idx, leftTurnDeg, rightTurnDeg, dist, latL, latR, colL, colR) {
+    const p = list[idx];
+    const rx = -p.dz;
+    const rz = p.dx;
+    const [ldx, ldz] = rot2(p.dx, p.dz, (leftTurnDeg * Math.PI) / 180);
+    const [rdx, rdz] = rot2(p.dx, p.dz, (rightTurnDeg * Math.PI) / 180);
+    const li = pushDom(p.x + p.dx * dist - rx * latL, p.z + p.dz * dist - rz * latL, ldx, ldz, colL);
+    const ri = pushDom(p.x + p.dx * dist + rx * latR, p.z + p.dz * dist + rz * latR, rdx, rdz, colR);
+    return [li, ri];
+  }
+
+  // 1. Center chin starter (2 dominoes facing north -Z; only #0 is pushed once)
+  pushDom(0, 5.05, 0, -1, COLORS.ivory);
+  pushDom(0, 4.70, 0, -1, COLORS.ivory);
+
+  // 2. Left half (145 mirrored dominoes + 8 forehead arch = 153 -> +145 right mirror = 300)
+  const symIndices = [];
+  function trackPush(fn) {
+    const before = list.length;
+    const res = fn();
+    for (let i = before; i < list.length; i++) symIndices.push(i);
+    return res;
+  }
+
+  const [ldx0, ldz0] = rot2(0, -1, (-26 * Math.PI) / 180);
+  const chinL0 = trackPush(() => pushDom(-0.19, 4.36, ldx0, ldz0, COLORS.ivory));
+
+  // Chin & lower cheek to Lower Whisker split W1
+  const chinSeg = trackPush(() =>
+    addCurveFrom(
+      chinL0,
+      [
+        hermite([-0.19, 4.36], [ldx0, ldz0], 0.55, [-1.45, 4.52], [-1.0, -0.02], 0.85),
+        hermite([-1.45, 4.52], [-1.0, -0.02], 1.75, [-5.05, 2.05], [-0.45, -0.89], 1.35),
+      ],
+      16,
+      COLORS.ivory
+    )
+  );
+
+  // Split W1: Lower whisker + cheek
+  const [w1_0, cheek1_0] = trackPush(() =>
+    splitFrom(chinSeg.last, -28, 12, 0.34, 0.19, 0.17, COLORS.white, COLORS.ivory)
+  );
+  const pw1 = list[w1_0];
+  trackPush(() =>
+    addCurveFrom(
+      w1_0,
+      [hermite([pw1.x, pw1.z], [pw1.dx, pw1.dz], 0.95, [-8.35, 2.55], [-0.97, 0.24], 1.15)],
+      8,
+      COLORS.white
+    )
+  );
+
+  const pc1 = list[cheek1_0];
+  const cheek1Seg = trackPush(() =>
+    addCurveFrom(
+      cheek1_0,
+      [hermite([pc1.x, pc1.z], [pc1.dx, pc1.dz], 0.55, [-5.58, 0.52], [-0.08, -1.0], 0.55)],
+      4,
+      COLORS.ivory
+    )
+  );
+
+  // Split W2: Middle whisker + cheek
+  const [w2_0, cheek2_0] = trackPush(() =>
+    splitFrom(cheek1Seg.last, -28, 12, 0.34, 0.19, 0.17, COLORS.white, COLORS.ivory)
+  );
+  const pw2 = list[w2_0];
+  trackPush(() =>
+    addCurveFrom(
+      w2_0,
+      [hermite([pw2.x, pw2.z], [pw2.dx, pw2.dz], 1.0, [-8.75, 0.42], [-1.0, 0.0], 1.15)],
+      9,
+      COLORS.white
+    )
+  );
+
+  const pc2 = list[cheek2_0];
+  const cheek2Seg = trackPush(() =>
+    addCurveFrom(
+      cheek2_0,
+      [hermite([pc2.x, pc2.z], [pc2.dx, pc2.dz], 0.55, [-5.52, -1.04], [0.1, -0.99], 0.55)],
+      4,
+      COLORS.ivory
+    )
+  );
+
+  // Split W3: Upper whisker + outer ear
+  const [w3_0, cheek3_0] = trackPush(() =>
+    splitFrom(cheek2Seg.last, -28, 10, 0.34, 0.19, 0.17, COLORS.white, COLORS.ivory)
+  );
+  const pw3 = list[w3_0];
+  trackPush(() =>
+    addCurveFrom(
+      w3_0,
+      [hermite([pw3.x, pw3.z], [pw3.dx, pw3.dz], 0.9, [-8.35, -1.9], [-0.97, -0.24], 1.15)],
+      8,
+      COLORS.white
+    )
+  );
+
+  // Outer ear climbing to pointed ear tip and turning down inner ear slope
+  const pc3 = list[cheek3_0];
+  const earOuterSeg = trackPush(() =>
+    addCurveFrom(
+      cheek3_0,
+      [
+        hermite([pc3.x, pc3.z], [pc3.dx, pc3.dz], 1.85, [-4.95, -6.18], [0.16, -0.99], 1.45),
+        hermite([-4.95, -6.18], [0.16, -0.99], 0.68, [-4.38, -7.22], [0.95, 0.32], 0.5),
+        hermite([-4.38, -7.22], [0.95, 0.32], 0.38, [-3.9, -6.54], [0.68, 0.73], 0.32),
+      ],
+      20,
+      COLORS.ivory
+    )
+  );
+
+  // Split E1: Inner ear slope + pink inner ear triangle
+  const [earSlope_0, pinkEar_0] = trackPush(() =>
+    splitFrom(earOuterSeg.last, -12, 28, 0.34, 0.17, 0.19, COLORS.ivory, COLORS.pink)
+  );
+
+  const ppink = list[pinkEar_0];
+  trackPush(() =>
+    addCurveFrom(
+      pinkEar_0,
+      [
+        hermite([ppink.x, ppink.z], [ppink.dx, ppink.dz], 0.8, [-4.18, -4.22], [0.12, 0.99], 0.7),
+        hermite([-4.18, -4.22], [0.12, 0.99], 0.5, [-2.78, -4.08], [0.96, -0.28], 0.5),
+      ],
+      10,
+      COLORS.pink
+    )
+  );
+
+  const pes = list[earSlope_0];
+  const earSlopeSeg = trackPush(() =>
+    addCurveFrom(
+      earSlope_0,
+      [hermite([pes.x, pes.z], [pes.dx, pes.dz], 1.0, [-1.62, -4.1], [0.84, 0.54], 1.0)],
+      9,
+      COLORS.ivory
+    )
+  );
+
+  // Split F1: Continuous forehead arch (unmirrored, 8 dominoes) + tabby brow (mirrored)
+  const pF1 = list[earSlopeSeg.last];
+  const rxF1 = -pF1.dz;
+  const rzF1 = pF1.dx;
+  const [fhDx, fhDz] = rot2(pF1.dx, pF1.dz, (-28 * Math.PI) / 180);
+  const [brDx, brDz] = rot2(pF1.dx, pF1.dz, (24 * Math.PI) / 180);
+
+  const fh_0 = pushDom(
+    pF1.x + pF1.dx * 0.34 - rxF1 * 0.18,
+    pF1.z + pF1.dz * 0.34 - rzF1 * 0.18,
+    fhDx,
+    fhDz,
+    COLORS.ivory
+  );
+  const pfh = list[fh_0];
+  addCurveFrom(
+    fh_0,
+    [
+      hermite([pfh.x, pfh.z], [pfh.dx, pfh.dz], 0.55, [0.0, -4.16], [1.0, 0.0], 0.7),
+      hermite([0.0, -4.16], [1.0, 0.0], 0.5, [1.02, -4.12], [0.98, 0.18], 0.42),
+    ],
+    7,
+    COLORS.ivory
+  );
+
+  const brow_0 = trackPush(() =>
+    pushDom(
+      pF1.x + pF1.dx * 0.34 + rxF1 * 0.18,
+      pF1.z + pF1.dz * 0.34 + rzF1 * 0.18,
+      brDx,
+      brDz,
+      COLORS.brow
+    )
+  );
+
+  const pbr = list[brow_0];
+  const browSeg = trackPush(() =>
+    addCurveFrom(
+      brow_0,
+      [hermite([pbr.x, pbr.z], [pbr.dx, pbr.dz], 0.62, [-2.0, -2.35], [-0.22, 0.97], 0.62)],
+      5,
+      COLORS.brow
+    )
+  );
+
+  // Split EYE1: Inner eye arc + top of eye
+  const [innerEye_0, topEye_0] = trackPush(() =>
+    splitFrom(browSeg.last, -26, 26, 0.34, 0.18, 0.18, COLORS.emerald, COLORS.emerald)
+  );
+
+  const pie = list[innerEye_0];
+  const innerEyeSeg = trackPush(() =>
+    addCurveFrom(
+      innerEye_0,
+      [
+        hermite([pie.x, pie.z], [pie.dx, pie.dz], 0.52, [-1.06, -1.35], [0.15, 0.99], 0.42),
+        hermite([-1.06, -1.35], [0.15, 0.99], 0.34, [-1.14, -0.5], [-0.15, 0.99], 0.34),
+      ],
+      6,
+      COLORS.emerald
+    )
+  );
+
+  // Nose bridge -> pink triangle nose -> cute 'w' smile
+  const pnb = list[innerEyeSeg.last];
+  const bridgeSeg = trackPush(() =>
+    addCurveFrom(
+      innerEyeSeg.last,
+      [hermite([pnb.x, pnb.z], [pnb.dx, pnb.dz], 0.42, [-0.66, 0.6], [0.42, 0.91], 0.42)],
+      4,
+      COLORS.bridge
+    )
+  );
+
+  const pns = list[bridgeSeg.last];
+  const noseSeg = trackPush(() =>
+    addCurveFrom(
+      bridgeSeg.last,
+      [hermite([pns.x, pns.z], [pns.dx, pns.dz], 0.36, [-0.19, 1.48], [0.05, 1.0], 0.36)],
+      3,
+      COLORS.nose
+    )
+  );
+
+  const psm = list[noseSeg.last];
+  trackPush(() =>
+    addCurveFrom(
+      noseSeg.last,
+      [
+        hermite([psm.x, psm.z], [psm.dx, psm.dz], 0.44, [-0.6, 2.52], [-0.95, 0.32], 0.44),
+        hermite([-0.6, 2.52], [-0.95, 0.32], 0.52, [-1.85, 2.12], [-0.72, -0.7], 0.52),
+      ],
+      8,
+      COLORS.mouth
+    )
+  );
+
+  // Top of eye -> Split EYE2 (vertical cat pupil + outer/bottom eye arc)
+  const pte = list[topEye_0];
+  const topEyeSeg = trackPush(() =>
+    addCurveFrom(
+      topEye_0,
+      [hermite([pte.x, pte.z], [pte.dx, pte.dz], 0.15, [pte.x - 0.25, pte.z + 0.2], [-0.62, 0.78], 0.15)],
+      1,
+      COLORS.emerald
+    )
+  );
+
+  const [pupil_0, outerEye_0] = trackPush(() =>
+    splitFrom(topEyeSeg.last, -26, 26, 0.34, 0.18, 0.18, COLORS.pupil, COLORS.emerald)
+  );
+
+  const ppu = list[pupil_0];
+  trackPush(() =>
+    addCurveFrom(
+      pupil_0,
+      [hermite([ppu.x, ppu.z], [ppu.dx, ppu.dz], 0.28, [ppu.x + 0.02, ppu.z + 0.8], [0.0, 1.0], 0.28)],
+      3,
+      COLORS.pupil
+    )
+  );
+
+  const poe = list[outerEye_0];
+  trackPush(() =>
+    addCurveFrom(
+      outerEye_0,
+      [
+        hermite([poe.x, poe.z], [poe.dx, poe.dz], 0.65, [-3.88, -1.0], [-0.06, 1.0], 0.62),
+        hermite([-3.88, -1.0], [-0.06, 1.0], 0.68, [-2.68, 0.36], [0.99, 0.1], 0.68),
+        hermite([-2.68, 0.36], [0.99, 0.1], 0.45, [-1.66, 0.12], [0.85, -0.52], 0.34),
+      ],
+      13,
+      COLORS.emerald
+    )
+  );
+
+  // Mirror left half across X = 0 to form exact right half
+  for (const idx of symIndices) {
+    const d = list[idx];
+    list.push({
+      x: -d.x,
+      z: d.z,
+      dx: -d.dx,
+      dz: d.dz,
+      color: d.color,
+    });
+  }
+
+  return list;
+}
+
+// ============================================================================
+// Procedural Wooden Floor Textures (100% Deterministic)
+// ============================================================================
+function createWoodTextures() {
+  const size = 1024;
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const cCtx = colorCanvas.getContext('2d');
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d');
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d');
+
+  const rand = mulberry32(20261226);
+
+  cCtx.fillStyle = '#6f4d34';
+  cCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#a0a0a0';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  const plankRows = 8;
+  const plankH = size / plankRows;
+
+  for (let row = 0; row < plankRows; row++) {
+    const y0 = row * plankH;
+    const offset = Math.floor(rand() * size);
+    const segs = 2;
+    const segW = size / segs;
+
+    // Precompute per-segment properties so planks wrap seamlessly across x = 0 / size
+    const segProps = [];
+    for (let k = 0; k < segs; k++) {
+      const tone = (rand() - 0.5) * 18;
+      const roughVal = Math.round(150 + (rand() - 0.5) * 26);
+      const grainPhase = rand() * Math.PI * 2;
+      const grainFreq = 0.015 + rand() * 0.015;
+      const fibers = [];
+      for (let i = 0; i < 40; i++) {
+        fibers.push({
+          alpha: 0.04 + rand() * 0.08,
+          dark: rand() > 0.35,
+          lw: 0.8 + rand() * 1.7,
+        });
+      }
+      segProps.push({ tone, roughVal, grainPhase, grainFreq, fibers });
+    }
+
+    for (let s = -1; s <= segs; s++) {
+      const prop = segProps[((s % segs) + segs) % segs];
+      const x0 = s * segW + (offset % segW);
+      const rBase = Math.round(118 + prop.tone);
+      const gBase = Math.round(82 + prop.tone * 0.72);
+      const bBase = Math.round(56 + prop.tone * 0.48);
+
+      cCtx.fillStyle = `rgb(${rBase},${gBase},${bBase})`;
+      cCtx.fillRect(x0, y0, segW, plankH);
+
+      rCtx.fillStyle = `rgb(${prop.roughVal},${prop.roughVal},${prop.roughVal})`;
+      rCtx.fillRect(x0, y0, segW, plankH);
+
+      for (let i = 0; i < 40; i++) {
+        const f = prop.fibers[i];
+        const gy = y0 + (i + 0.5) * (plankH / 40);
+        cCtx.strokeStyle = f.dark
+          ? `rgba(42, 24, 12, ${f.alpha})`
+          : `rgba(186, 142, 98, ${f.alpha * 0.7})`;
+        cCtx.lineWidth = f.lw;
+        cCtx.beginPath();
+        for (let gx = 0; gx <= segW; gx += 32) {
+          const wave = Math.sin(gx * prop.grainFreq + prop.grainPhase + i * 0.3) * 2.2;
+          if (gx === 0) cCtx.moveTo(x0 + gx, gy + wave);
+          else cCtx.lineTo(x0 + gx, gy + wave);
+        }
+        cCtx.stroke();
+
+        bCtx.strokeStyle = f.dark ? 'rgba(60,60,60,0.16)' : 'rgba(180,180,180,0.12)';
+        bCtx.lineWidth = 1.2;
+        bCtx.beginPath();
+        bCtx.moveTo(x0, gy);
+        bCtx.lineTo(x0 + segW, gy);
+        bCtx.stroke();
+      }
+
+      // Vertical plank joint seam
+      cCtx.fillStyle = 'rgba(34, 20, 10, 0.56)';
+      cCtx.fillRect(x0 - 1, y0, 2.5, plankH);
+      rCtx.fillStyle = '#e5e5e5';
+      rCtx.fillRect(x0 - 1, y0, 2.5, plankH);
+      bCtx.fillStyle = '#1c1c1c';
+      bCtx.fillRect(x0 - 1, y0, 2.5, plankH);
+    }
+
+    // Horizontal plank bevel seam
+    cCtx.fillStyle = 'rgba(32, 18, 9, 0.6)';
+    cCtx.fillRect(0, y0 - 1, size, 3);
+    cCtx.fillStyle = 'rgba(188, 148, 108, 0.14)';
+    cCtx.fillRect(0, y0 + 2, size, 2);
+
+    rCtx.fillStyle = '#ebebeb';
+    rCtx.fillRect(0, y0 - 1, size, 3);
+    bCtx.fillStyle = '#181818';
+    bCtx.fillRect(0, y0 - 1, size, 3);
+  }
+
+  const repeat = 16;
+  const map = new THREE.CanvasTexture(colorCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeat, repeat);
+  map.anisotropy = 8;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(repeat, repeat);
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(repeat, repeat);
+
+  return { map, roughnessMap, bumpMap };
+}
+
+// ============================================================================
+// Beveled Domino Geometry
+// ============================================================================
+function createBeveledDominoGeometry(w, h, t) {
+  const b = 0.014;
+  const r = 0.016;
+  const hw = w / 2 - b;
+  const hh = h / 2 - b;
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw + r, -hh);
+  shape.lineTo(hw - r, -hh);
+  shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
+  shape.lineTo(hw, hh - r);
+  shape.quadraticCurveTo(hw, hh, hw - r, hh);
+  shape.lineTo(-hw + r, hh);
+  shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
+  shape.lineTo(-hw, -hh + r);
+  shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: t - 2 * b,
+    bevelEnabled: true,
+    bevelThickness: b,
+    bevelSize: b,
+    bevelSegments: 1,
+    curveSegments: 2,
+  });
+  geo.center();
+  return geo;
+}
+
+// ============================================================================
+// Smooth Deterministic Camera Choreography (Adapted for 1080x1920 Portrait)
+// ============================================================================
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function computeOverheadY(camera) {
+  const halfFov = ((camera.fov * Math.PI) / 180) * 0.5;
+  const tanV = Math.tan(halfFov);
+  const forWidth = 20.6 / (2 * tanV * camera.aspect);
+  const forHeight = 16.0 / (2 * tanV);
+  return Math.max(forWidth, forHeight);
+}
+
+const camPosTmp = new THREE.Vector3();
+const camLookTmp = new THREE.Vector3();
+
+function updateCamera(camera, simTime, centerZ) {
+  const topY = computeOverheadY(camera);
+
+  const k0Pos = new THREE.Vector3(0.0, 6.4, 14.2);
+  const k1Pos = new THREE.Vector3(6.8, 14.2, 9.2);
+  const k2Pos = new THREE.Vector3(2.8, topY * 0.64, 3.2);
+  const k3Pos = new THREE.Vector3(0.0, topY, centerZ + 0.06);
+
+  const k0Look = new THREE.Vector3(0.0, 0.25, 1.0);
+  const k1Look = new THREE.Vector3(0.0, 0.2, -0.5);
+  const k2Look = new THREE.Vector3(0.0, 0.1, centerZ);
+  const k3Look = new THREE.Vector3(0.0, 0.0, centerZ);
+
+  if (simTime < 5.2) {
+    const u = smoothstep(0.5, 5.2, simTime);
+    camPosTmp.lerpVectors(k0Pos, k1Pos, u);
+    camLookTmp.lerpVectors(k0Look, k1Look, u);
+  } else if (simTime < 11.2) {
+    const u = smoothstep(5.2, 11.2, simTime);
+    camPosTmp.lerpVectors(k1Pos, k2Pos, u);
+    camLookTmp.lerpVectors(k1Look, k2Look, u);
+  } else {
+    const u = smoothstep(11.2, 16.5, simTime);
+    camPosTmp.lerpVectors(k2Pos, k3Pos, u);
+    camLookTmp.lerpVectors(k2Look, k3Look, u);
+  }
+
+  camera.position.copy(camPosTmp);
+  camera.lookAt(camLookTmp);
+}
+
+// ============================================================================
+// Main Application
+// ============================================================================
+async function main() {
+  await RAPIER.init();
+
+  const layout = buildCatLayout();
+  const TOTAL = layout.length;
+  window.domino = { fallen: 0, total: TOTAL, seconds: 0 };
+
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const d of layout) {
+    if (d.z < minZ) minZ = d.z;
+    if (d.z > maxZ) maxZ = d.z;
+  }
+  const centerZ = (minZ + maxZ) * 0.5;
+
+  // --- Three.js Renderer & Scene ---
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.07;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xefe6d8);
+  // Fog stays beyond the overhead camera distance so top-down view is crystal clear
+  scene.fog = new THREE.Fog(0xefe6d8, 58, 125);
+
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 180);
+  updateCamera(camera, 0, centerZ);
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // --- Soft Lighting & Shadows ---
+  const hemi = new THREE.HemisphereLight(0xfff9f0, 0x8b6240, 0.92);
+  scene.add(hemi);
+
+  const keyLight = new THREE.DirectionalLight(0xfff4e2, 2.05);
+  keyLight.position.set(-10, 22, 11 + centerZ);
+  keyLight.target.position.set(0, 0, centerZ);
+  scene.add(keyLight.target);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.camera.near = 4;
+  keyLight.shadow.camera.far = 52;
+  keyLight.shadow.camera.left = -11.5;
+  keyLight.shadow.camera.right = 11.5;
+  keyLight.shadow.camera.top = 11.5;
+  keyLight.shadow.camera.bottom = -11.5;
+  keyLight.shadow.bias = -0.00035;
+  keyLight.shadow.normalBias = 0.02;
+  keyLight.shadow.radius = 2.6;
+  scene.add(keyLight);
+
+  const fillLight = new THREE.DirectionalLight(0xd9e9ff, 0.54);
+  fillLight.position.set(14, 12, -12);
+  scene.add(fillLight);
+
+  // --- Wooden Floor ---
+  const wood = createWoodTextures();
+  const floorGeo = new THREE.PlaneGeometry(160, 160);
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: wood.map,
+    roughnessMap: wood.roughnessMap,
+    bumpMap: wood.bumpMap,
+    bumpScale: 0.014,
+    roughness: 0.72,
+    metalness: 0.02,
+  });
+  const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.position.set(0, 0, centerZ);
+  floorMesh.receiveShadow = true;
+  scene.add(floorMesh);
+
+  // --- Instanced 300 Beveled Dominoes ---
+  const dominoGeo = createBeveledDominoGeometry(DOMINO_W, DOMINO_H, DOMINO_T);
+  const dominoMat = new THREE.MeshStandardMaterial({
+    roughness: 0.34,
+    metalness: 0.04,
+  });
+  const instanced = new THREE.InstancedMesh(dominoGeo, dominoMat, TOTAL);
+  instanced.castShadow = true;
+  instanced.receiveShadow = true;
+
+  const tmpColor = new THREE.Color();
+  for (let i = 0; i < TOTAL; i++) {
+    tmpColor.setHex(layout[i].color);
+    instanced.setColorAt(i, tmpColor);
+  }
+  instanced.instanceColor.needsUpdate = true;
+  scene.add(instanced);
+
+  // --- Rapier 3D Rigid-Body Physics ---
+  const world = new RAPIER.World({ x: 0.0, y: -9.81, z: 0.0 });
+  world.timestep = FIXED_DT;
+
+  // Floor rigid body (top surface at y = 0)
+  const floorBody = world.createRigidBody(
+    RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0)
+  );
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(80, 0.5, 80).setFriction(0.68).setRestitution(0.05),
+    floorBody
+  );
+
+  // Dynamic rigid bodies for all 300 dominoes
+  const bodies = new Array(TOTAL);
+  const halfW = DOMINO_W * 0.5;
+  const halfH = DOMINO_H * 0.5;
+  const halfT = DOMINO_T * 0.5;
+
+  for (let i = 0; i < TOTAL; i++) {
+    const d = layout[i];
+    const yaw = Math.atan2(d.dx, d.dz);
+    const body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(d.x, halfH, d.z)
+        .setRotation({ x: 0, y: Math.sin(yaw * 0.5), z: 0, w: Math.cos(yaw * 0.5) })
+        .setLinearDamping(0.08)
+        .setAngularDamping(0.08)
+        .setCanSleep(true)
+    );
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(halfW, halfH, halfT)
+        .setDensity(1.0)
+        .setFriction(0.52)
+        .setRestitution(0.06),
+      body
+    );
+    bodies[i] = body;
+  }
+
+  // Sync Three.js instanced matrices & update window.domino
+  const dummyPos = new THREE.Vector3();
+  const dummyQuat = new THREE.Quaternion();
+  const dummyScale = new THREE.Vector3(1, 1, 1);
+  const dummyMat = new THREE.Matrix4();
+
+  function syncVisualsAndMetrics(simSteps) {
+    let fallen = 0;
+    for (let i = 0; i < TOTAL; i++) {
+      const b = bodies[i];
+      const t = b.translation();
+      const r = b.rotation();
+
+      dummyPos.set(t.x, t.y, t.z);
+      dummyQuat.set(r.x, r.y, r.z, r.w);
+      dummyMat.compose(dummyPos, dummyQuat, dummyScale);
+      instanced.setMatrixAt(i, dummyMat);
+
+      const upY = 1 - 2 * (r.x * r.x + r.z * r.z);
+      if (upY < FALLEN_COS_THRESHOLD) {
+        fallen++;
+      }
+    }
+    instanced.instanceMatrix.needsUpdate = true;
+    window.domino.fallen = fallen;
+    window.domino.total = TOTAL;
+    window.domino.seconds = simSteps * FIXED_DT;
+  }
+
+  // Initial render before animation starts
+  syncVisualsAndMetrics(0);
+  renderer.render(scene, camera);
+
+  // --- Deterministic Fixed-Timestep Simulation Loop ---
+  let simSteps = 0;
+  let pushed = false;
+  let accumulator = 0;
+  let lastTime = performance.now();
+
+  function stepPhysicsOnce() {
+    if (!pushed && simSteps === PUSH_STEP) {
+      pushed = true;
+      const first = bodies[0];
+      const pos = first.translation();
+      // Single push applied once to the first domino only
+      first.applyImpulseAtPoint(
+        { x: 0.0, y: 0.0, z: -0.055 },
+        { x: pos.x, y: pos.y + halfH * 0.85, z: pos.z },
+        true
+      );
+    }
+    world.step();
+    simSteps++;
+  }
+
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min((now - lastTime) * 0.001, 0.05);
+    lastTime = now;
+
+    accumulator += dt;
+    while (accumulator >= FIXED_DT) {
+      stepPhysicsOnce();
+      accumulator -= FIXED_DT;
+    }
+
+    const simTime = simSteps * FIXED_DT;
+    syncVisualsAndMetrics(simSteps);
+    updateCamera(camera, simTime, centerZ);
+    renderer.render(scene, camera);
+  }
+
+  requestAnimationFrame(animate);
+}
+
+main();
+</script>
+</body>
+</html>

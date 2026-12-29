@@ -1,0 +1,10 @@
+{
+  "model": "gpt-6.3-astra",
+  "date": null,
+  "settings": {},
+  "promptSha256": "e17a6ddd83ebba4302ea49706f6c406d5f94f3f287be238e74c9d6293d02fb14",
+  "sha256": "8efcbeeeadb3ec6bc74b891e49ed1abfd0fb8de5fea03fa68bc8ad1103a755f9",
+  "rawSha256": null,
+  "status": "self-reported",
+  "score": 300
+}

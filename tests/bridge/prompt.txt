@@ -1,0 +1,39 @@
+Design a bridge across a 24 m gap to maximize the heaviest truck that crosses. Return exactly one JSON object. Include no commentary, Markdown or extra fields.
+
+## Format
+
+The following example illustrates the data format only.
+
+```json
+{
+  "nodes": [{"x":0,"y":0},{"x":3,"y":0}],
+  "beams": [{"a":0,"b":1,"material":"road"}]
+}
+```
+
+- Both arrays are required. The maximum is 64 nodes and 160 beams. Empty arrays are legal.
+- Coordinates are finite numbers in metres. The left cliff is at x = 0 and the right cliff is at x = 24. Positive y points up. The road surface is at y = 0. Use 0 ≤ x ≤ 24 and −7 ≤ y ≤ 7.
+- The available fixed anchors are (0, 0), (0, −4), (24, 0) and (24, −4). Include any anchors you use in your nodes. Only those coordinates are allowed on a cliff. All other nodes move freely in the plane. Any two submitted nodes must be at least 0.75 m apart.
+- Each beam joins two distinct nodes by zero-based integer array indices a and b. Use each unordered pair at most once. The initial straight-line length must be at most 6 m. Beams connect only at shared indices. Intersections do not create joints.
+- Use one of the four lowercase material names below. Both endpoints of every road beam must start at y = 0. Only road beams and the two cliff approaches support tyres. Members do not collide with the truck body or with each other. Incomplete and disconnected structures are allowed.
+- Budget is 12,000 credits. Multiply initial length by price, round each beam to the nearest 0.01 credit (half up), then sum. Nodes are free. All calculations use binary64 numbers.
+
+| Material | Credits/m | kg/m | Axial rigidity EA (N) | Tension limit (N) | Compression limit (N) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| road | 80 | 100 | 60,000,000 | 260,000 | 230,000 |
+| wood | 35 | 35 | 18,000,000 | 95,000 | 75,000 |
+| steel | 160 | 80 | 95,000,000 | 650,000 | 550,000 |
+| cable | 55 | 18 | 40,000,000 | 220,000 | 0 (slack) |
+
+## Simulation and scoring
+
+Each run starts with your undeformed bridge at rest. Gravity is 9.81 m/s². Each pin joint has 40 kg plus half the initial mass of every attached beam. Members exert axial forces only. Elastic force is EA times change in length divided by initial length. Reaching either applicable force limit breaks the member permanently for that run. Cables go slack under compression. Axial damping uses 0.0015 s times axial stiffness, capped at 0.12 times member mass divided by the time step. Damping does not count towards fracture. Joints retain their mass on fracture. Water level is −10 m.
+
+The fixed step is 1/2400 s. The truck starts centred at x = −4 m, rolling right at 3.5 m/s. Two axle contacts lie 1.65 m either side of the centre, each carrying half the truck mass. A constant 9,000 N drive force acts while in contact up to a speed governor of 4 m/s. The axles fall under gravity and transfer vertical impulses to the moving road. Only the highest eligible road at a contact is considered. Contact tolerances are 0.04 m from below and 0.025 m from above. Road slope magnitude must be below 0.65. Cliffs support contacts at y = 0.
+
+A crossing requires both axles supported on the far cliff within 10 seconds, with neither axle having dropped below −1 m. A fracture alone does not end a run. Loads are total truck mass in metric tonnes (1 t = 1,000 kg). Start at 5 t and add 5 t each time (10, 15, 20, …) until the first failed crossing. The score is the largest successful load, or 0 t if the first run fails. Equal scores tie. Cost is a constraint only. Video playback uses 30 frames per second.
+
+You get one try. You may calculate and write helper code, but the contest simulator is not available to you.
+
+
+Reply with only the JSON in one code block. Ask nothing.

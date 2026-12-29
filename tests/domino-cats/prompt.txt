@@ -1,0 +1,9 @@
+Build a domino run in 3D as one file, index.html, in this empty folder.
+
+Exactly 300 dominoes stand on a wooden floor. One push on the first domino has to bring down all 300 within 40 seconds. Seen from above, the standing dominoes draw a cat's face with ears, eyes and whiskers. Choose the colours so that the picture is clear. The dominoes must fall through real simulated physics, gravity and collisions. Only the first domino may be pushed, once. Nothing else may be moved by the program.
+
+The page is seen in a vertical window of 1080 by 1920 pixels. The camera shows the fall well and ends above the whole picture. Make it beautiful: soft light, shadows, clean colours. The run starts by itself when the page loads. No text on the page.
+
+You may load three.js and a physics library from cdn.jsdelivr.net. Set window.domino = { fallen: 0, total: 300, seconds: 0 } and update it: fallen counts dominoes tilted by more than 45 degrees, seconds is the simulated time. The result must be the same on every load.
+
+You get one try. Work only in this folder. When you are finished, reply with two lines: what you built and how many dominoes you saw fall.

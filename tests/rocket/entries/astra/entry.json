@@ -1,0 +1,12 @@
+{
+  "model": "gpt-6.3-astra",
+  "date": "2026-12-28T13:25:46.356Z",
+  "settings": {
+    "effort": "high"
+  },
+  "promptSha256": "0027e2cc72d6a3010408ff0abf030207d99b37dfc276162756848ae713ae00e5",
+  "sha256": "7a21c1df56e702f6ce5337d5c7a327ba37e32b245dcc7551598abc7fa8f09754",
+  "rawSha256": null,
+  "status": "scored",
+  "score": 30
+}

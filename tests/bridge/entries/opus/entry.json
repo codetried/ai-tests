@@ -1,0 +1,12 @@
+{
+  "model": "claude-opus-5-6",
+  "date": "2026-12-28T13:00:25.945Z",
+  "settings": {
+    "effort": "high"
+  },
+  "promptSha256": "171d8863d30a646b3f2cf882bbfe1718f73823559d29876d78d85b574b9fb195",
+  "sha256": "ccbe7854e5b4d3e5666441c0fb76d805b586c18bac9a79e07588c1dbbf028c0c",
+  "rawSha256": null,
+  "status": "scored",
+  "score": 40
+}
