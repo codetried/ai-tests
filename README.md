@@ -2,14 +2,11 @@
 
 One prompt, one attempt. The model writes a rocket autopilot, a bridge or a page of dominoes, and a program finds out how far it holds. Run any test on your own model, local ones included.
 
-<table>
-  <tr>
-    <td width="50%"><a href="tests/rocket/"><img src="docs/rocket.webp" alt="Two boosters at the launch tower: one caught by the arms, one tilting past them"></a></td>
-    <td width="50%"><a href="tests/bridge/"><img src="docs/bridge.webp" alt="A 45 t truck on two bridges: one holds, the other collapses into the river"></a></td>
-  </tr>
-</table>
-
-<a href="tests/domino-cats/"><img src="docs/domino-cats.webp" alt="Three cat faces made of 300 fallen dominoes each"></a>
+<p>
+<a href="tests/rocket/"><img width="30.4%" src="docs/rocket.webp" alt="Two boosters at the launch tower: one caught by the arms, one tilting past them"></a>
+<a href="tests/bridge/"><img width="68%" src="docs/bridge.webp" alt="A 45 t truck on two bridges: one holds, the other collapses into the river"></a>
+<a href="tests/domino-cats/"><img width="99%" src="docs/cats-strip.webp" alt="Three cat faces made of 300 fallen dominoes each"></a>
+</p>
 
 ## Results
 
