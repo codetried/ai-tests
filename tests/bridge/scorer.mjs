@@ -6,6 +6,6 @@ export const valid = n => n % 5 === 0;
 export function parse(source) {
   validate(JSON.parse(source));
 }
-export function score(source) {
-  return cross(JSON.parse(source)).heaviestTonnes;
+export function score(source, progress) {
+  return cross(JSON.parse(source), (count, load) => progress?.(`Loads tried: ${count} (last ${load} t)`)).heaviestTonnes;
 }

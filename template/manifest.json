@@ -1,0 +1,7 @@
+{
+  "title": "Packing",
+  "job": "Pack weights into a bag",
+  "scoring": "Kilograms packed up to 14",
+  "file": "weights.json",
+  "promptSha256": "ca4b94ad993afe8eaee39576536df3709e74e6a1436270875934d068ede81b54"
+}

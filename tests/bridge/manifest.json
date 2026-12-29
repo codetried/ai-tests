@@ -1,5 +1,7 @@
 {
   "title": "Bridge",
+  "job": "Span 24 m on 12,000 credits",
+  "scoring": "Heaviest crossing in 5 t steps",
   "file": "bridge.json",
   "promptSha256": "171d8863d30a646b3f2cf882bbfe1718f73823559d29876d78d85b574b9fb195"
 }

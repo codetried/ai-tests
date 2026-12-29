@@ -1,0 +1,1 @@
+Pick distinct weights from 2, 4, 7 and 9 kg. Pack as much as possible up to 14 kg. Return only a JSON array of weights.
