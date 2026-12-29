@@ -27,14 +27,14 @@ async function run() {
   if (command === 'ask') {
     const test = await load(args.shift());
     const { values } = parseArgs({ args, options: {
-      'base-url': { type: 'string' }, model: { type: 'string' }, effort: { type: 'string' },
+      'base-url': { type: 'string', default: 'http://127.0.0.1:11434/v1' }, model: { type: 'string' }, effort: { type: 'string' },
     } });
     const { dir, record } = await ask(test, values);
     const result = record.score === null ? record.status : test.scorer.format(record.score);
     console.log(relative(root, dir), result);
     return;
   }
-  throw Error('Usage: node run.mjs list | prompt TEST | ask TEST --base-url URL --model ID [--effort LEVEL] | score TEST FILE | view TEST | check | table');
+  throw Error('Usage: node run.mjs list | prompt TEST | ask TEST --model ID [--base-url URL] [--effort LEVEL] | score TEST FILE | view TEST | check | table');
 }
 
 run().catch(error => {

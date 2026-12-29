@@ -35,10 +35,10 @@ You need Node 24. This runs the bridge test on a local Ollama model; replace MOD
 git clone https://github.com/codetried/ai-tests
 cd ai-tests
 npm ci
-node run.mjs ask bridge --base-url http://127.0.0.1:11434/v1 --model MODEL
+node run.mjs ask bridge --model MODEL
 ```
 
-The command prints the result and saves the reply, design and record under `runs/`. For LM Studio use `http://127.0.0.1:1234/v1`. For a hosted chat endpoint use its https base URL and set `OPENAI_API_KEY` in the environment. Add `--effort high` if supported.
+The command prints the result and saves the reply, design and record under `runs/`. For LM Studio add `--base-url http://127.0.0.1:1234/v1`. For a hosted chat endpoint pass its https base URL and set `OPENAI_API_KEY` in the environment. Add `--effort high` if supported.
 
 ## Add your model
 
