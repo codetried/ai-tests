@@ -1,0 +1,47 @@
+Write a thumbnail loading policy for a scrolling gallery. Keep as many visible tiles loaded as possible on a limited download budget. The harness owns the scroll, connection, cache and renderer.
+
+Return one JavaScript ES module in one code block, at most 64 KiB of UTF-8. Begin with this named synchronous function declaration (whitespace and leading comments are fine). Put any helpers and module variables after it.
+
+```js
+export function policy(state) {
+  return state.viewport;
+}
+```
+
+The example requests visible tiles in display order. You may request any IDs, including ones outside the viewport. Return an array in priority order, or [] to do nothing.
+
+## Observations
+
+There are 30 fixed four-second journeys. Ten mostly move forward, ten reverse or make short returns, and ten jump between parts of the gallery. Future scrolling and the connection profile are unknown. Each journey starts with IDs 0 through 5 visible and already cached for free. No downloads are pending. The 40 tiles have integer IDs 0 through 39.
+
+The harness calls policy once every 100 ms for 40 ticks. This is the entire first state.
+
+```json
+{"tick":0,"viewport":[0,1,2,3,4,5],"scrollHistory":[0],"loaded":[0,1,2,3,4,5],"inFlight":[],"remainingBudget":24,"totalItems":40,"cacheCapacity":12,"maxConcurrent":2}
+```
+
+- tick runs from 0 through 39. viewport contains six consecutive IDs in ascending order.
+- scrollHistory lists the first visible ID at every tick through this one, including repeats. Its length is tick + 1.
+- loaded lists cached IDs from least to most recently used. inFlight lists pending IDs in request order. remainingBudget counts further downloads you can start.
+- totalItems, cacheCapacity and maxConcurrent stay fixed. State is a fresh copy. Module variables persist within one journey only.
+
+## Tick order
+
+1. Finish downloads due now in request order. Each completion evicts the least recently used ID if the cache is full, then inserts the completed ID as most recent. Visible IDs have no special protection.
+2. Apply the scroll. Visit each visible ID in ascending order. Each cache hit scores one point and makes that ID most recent. Each miss scores zero. Pending downloads are blank.
+3. Call policy with the resulting state. Examine at most the first 40 array elements in order. Skip non-integers, IDs outside 0 through 39, cached IDs and already pending IDs (including duplicates just accepted). Skips cost nothing and do not touch the cache. Start each other request immediately until two downloads are in flight or the budget runs out. Discard the rest. There is no queue or cancellation.
+4. Each start spends one of 24 downloads, even for a previously evicted ID or a download finishing after the last tick. Both slots use the same delay for a given start tick. A request at tick t with delay d completes at the start of tick t + d. Each journey repeats one of these delay sequences from tick 0, indexed by tick even when no requests start.
+
+```text
+2
+1 2 2 3
+2 3 2 2 1
+3
+1 1 2 4 3 2
+```
+
+## Score and limits
+
+Maximize the total number of loaded visible tile-ticks, an integer out of 30 x 40 x 6 = 7200. Higher wins. Equal scores tie. No bonus for unused downloads.
+
+Each journey runs in a fresh QuickJS VM with 16 MiB of WebAssembly memory including the engine, a 512 KiB stack, 200 QuickJS interrupt checks for module loading and 50 per call including result inspection. No imports, timers, network, files, Date, performance, Math.random or asynchronous work. An uncaught exception, interrupt, failed module load or non-array return scores zero for that journey. Invalid individual IDs are simply skipped as above.

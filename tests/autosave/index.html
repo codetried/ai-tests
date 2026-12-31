@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>It said Saved · AI tests</title>
+<style>
+:root {
+  color-scheme: dark;
+  --mint: #6EE7B7;
+  --rose: #FB7185;
+  --line: #343436;
+  --muted: #aaaab2;
+  --mono: ui-monospace, Consolas, monospace;
+  font: 16px system-ui, sans-serif;
+  background: #0E0E0F;
+  color: #f7f7f8;
+}
+* { box-sizing: border-box }
+body { margin: 0 auto; max-width: 1080px; padding: 5vh 24px }
+header, .bar, .row, .controls, .label { display: flex; align-items: center; gap: 12px }
+header, .row { justify-content: space-between }
+.label, .stamp, output, .requests { font: 14px var(--mono) }
+.label { color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-size: 12px }
+header .label { color: var(--mint); font-weight: bold }
+svg { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8 }
+h1 { margin: 8px 0 24px; font-size: clamp(26px, 4vw, 44px); letter-spacing: -.045em }
+h2 { font-size: 19px; margin: 0; letter-spacing: -.02em }
+select, button { font: 600 14px system-ui; padding: 10px 14px; cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: #222224 }
+button:hover, select:hover { border-color: var(--mint) }
+:focus-visible { outline: 3px solid var(--mint); outline-offset: 3px }
+button { display: grid; place-items: center; min-height: 42px }
+#play { background: var(--mint); color: #101911; width: 92px }
+.controls { border-block: 1px solid var(--line); padding: 14px 0; margin-bottom: 24px }
+input { accent-color: var(--mint); flex: 1; min-width: 0; cursor: pointer }
+output { text-align: right; min-width: 72px }
+main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px }
+article { background: #19191A; border: 1px solid var(--line); border-radius: 16px; overflow: hidden }
+section, .heading { padding: 20px 24px; border-bottom: 1px solid var(--line) }
+.heading { background: #202022 }
+.badge, .result { font-size: 13px; font-weight: 600 }
+.badge { border-radius: 20px; padding: 4px 11px; background: #29292b; color: #fbd38d; text-transform: capitalize }
+.badge::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: currentColor }
+.text { font: 600 clamp(21px, 3.2vw, 36px) var(--mono); letter-spacing: -.035em; margin: 16px 0 6px; overflow-wrap: anywhere; min-height: 1.25em; white-space: pre-wrap }
+.editor .text::after { content: ''; display: inline-block; width: 2px; height: 1em; background: var(--mint); margin-left: 3px; vertical-align: -.1em }
+.requests { min-height: 137px }
+article { display: grid; grid-template-rows: auto auto 1fr auto }
+.request { margin-top: 15px }
+.track { height: 3px; margin-top: 6px; background: var(--line); border-radius: 2px }
+.fill { height: 100%; background: currentColor; border-radius: inherit }
+.detail, .stamp, footer, .result { color: var(--muted) }
+.reload { border: 0; color: var(--muted) }
+.reload.good { background: #6ee7b709 }
+.reload.bad { background: #fb71850c }
+.good, .saved { color: var(--mint) }
+.bad, .error { color: var(--rose) }
+.description { min-height: 1.4em; font-size: 14px }
+footer { margin-top: 20px; line-height: 1.6; font-size: 14px }
+@media (max-width: 760px) {
+  body { padding: 20px 14px }
+  header { align-items: start; flex-direction: column; margin-bottom: 16px }
+  select { width: 100% }
+  main { gap: 10px }
+  section, .heading { padding: 14px 10px }
+  h2 { font-size: 16px }
+  .requests, .stamp, .label, .badge { font-size: 11px }
+  .row, .label, .controls { gap: 5px }
+  .bar, .heading, .request .row, .reload .row { flex-direction: column; align-items: start }
+  .requests { min-height: 158px }
+  .text { font-size: clamp(15px, 3.7vw, 22px) }
+  .badge { padding: 4px 6px }
+  .label { letter-spacing: 0 }
+  .label svg { display: none }
+  #play { width: 78px }
+}
+@media (max-width: 460px) {
+  .controls { display: grid; grid-template-columns: auto auto 1fr auto }
+  #seek { grid-row: 2; grid-column: 1 / -1; width: 100%; margin: 8px 0 }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="label">AI tests &nbsp; / &nbsp; It said Saved</div>
+  <select id="schedule" aria-label="Schedule"></select>
+</header>
+<h1>What came back after Saved?</h1>
+<div class="controls">
+  <button id="play">Play</button>
+  <button id="restart" aria-label="Restart" title="Restart">
+    <svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>
+  </button>
+  <input id="seek" aria-label="Replay time" type="range" min="0" value="0">
+  <output for="seek" aria-live="off">0 ms</output>
+  <button id="end">End</button>
+</div>
+<main></main>
+<footer>Loading the reference runs…</footer>
+<template id="panel">
+  <article>
+    <div class="row heading"><h2></h2><span class="result"></span></div>
+    <section class="editor">
+      <div class="row">
+        <div class="label">
+          <svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM9 10h6m-6 4h6"/></svg>
+          <span class="note"></span>
+        </div>
+        <span class="badge"></span>
+      </div>
+      <div class="text"></div>
+    </section>
+    <section class="requests">
+      <div class="label">Save requests</div>
+      <div class="list"></div>
+    </section>
+    <section class="reload">
+      <div class="row">
+        <div class="label">
+          <svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>
+          After reload
+        </div>
+        <span class="stamp"></span>
+      </div>
+      <div class="text"></div>
+      <div class="description"></div>
+    </section>
+  </article>
+</template>
+<template id="request">
+  <div class="request">
+    <div class="row"><span></span><span class="detail"></span></div>
+    <div class="track"><div class="fill"></div></div>
+  </div>
+</template>
+<script type="module">
+const $ = selector => document.querySelector(selector);
+const play = $('#play'), seek = $('#seek'), schedule = $('#schedule');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const categories = {
+  ordinary: 'Ordinary typing', rapid: 'Rapid edits', reversed: 'Reversed writes',
+  recovery: 'Temporary failures', switch: 'Switching notes',
+};
+
+function panel(title) {
+  const card = $('#panel').content.firstElementChild.cloneNode(true);
+  $('main').append(card);
+  const find = selector => card.querySelector(selector);
+  find('h2').textContent = title;
+  return (run, time, finished) => {
+    let active = 'A', status, reload;
+    const texts = { A: '', B: '' }, requests = new Map();
+    for (const e of run.events) {
+      if (e.at > time) break;
+      if (e.type === 'switch') active = e.note;
+      if (e.type === 'edit') texts[active] = e.text;
+      if (e.type === 'request') requests.set(e.id, { ...e });
+      if (e.type === 'commit' || e.type === 'reject') requests.get(e.id).outcome = e.type;
+      if (e.type === 'status') status = e.status;
+      if (e.type === 'reload' && e.note === active) reload = e;
+    }
+    find('.note').textContent = 'Note ' + active;
+    find('.badge').textContent = status;
+    find('.badge').className = 'badge ' + status;
+    find('.editor .text').textContent = texts[active] || '“”';
+
+    const list = find('.list');
+    while (list.childElementCount > requests.size) list.lastElementChild.remove();
+    for (const r of requests.values()) {
+      let item = list.children[r.request - 1];
+      if (!item) {
+        item = $('#request').content.firstElementChild.cloneNode(true);
+        list.append(item);
+      }
+      item.querySelector('span').textContent = '#' + r.request + ' · ' + r.note + ' · ' + (r.text || '“”');
+      const elapsed = Math.min(r.delay, time - r.at);
+      item.querySelector('.detail').textContent = r.outcome
+        ? (r.outcome === 'reject' ? 'Failed' : 'Stored') + ' · ' + r.delay + ' ms'
+        : elapsed + ' / ' + r.delay + ' ms';
+      const fill = item.querySelector('.fill');
+      fill.style.width = 100 * elapsed / r.delay + '%';
+      fill.className = 'fill ' + (r.outcome === 'reject' ? 'bad' : r.outcome ? 'good' : '');
+    }
+
+    const saved = status === 'saved';
+    const color = saved ? (reload.match ? 'good' : 'bad') : '';
+    find('.reload').className = 'reload ' + color;
+    find('.stamp').textContent = saved ? 'Note ' + active + ' · ' + reload.at + ' ms' : '';
+    find('.reload .text').textContent = saved ? (reload.text || '“”') : '—';
+    find('.description').textContent = saved ? (reload.match ? 'Matches the editor' : 'Different from the editor')
+      : status === 'error' ? 'Write failed' : 'Waiting for Saved';
+    const reasons = { 'false saved': 'False Saved badge', deadline: 'Missed deadline', 'lost edit': 'Lost edit' };
+    find('.result').textContent = finished ? (run.passed ? 'Passed' : reasons[run.reason] ?? 'Failed') : 'In progress';
+    find('.result').className = 'result ' + (finished ? (run.passed ? 'good' : 'bad') : '');
+  };
+}
+
+function summary(run) {
+  if (run.passed) return 'Both runs passed all checks on this schedule.';
+  const lost = ['A', 'B'].filter(note => run.stored[note] !== run.latest[note]);
+  if (lost.length) return lost.map(note =>
+    'The starter stored “' + run.stored[note] + '” instead of “' + run.latest[note] + '” for note ' + note + '.').join(' ');
+  if (run.reason === 'false saved')
+    return 'The starter eventually stored the right text, but an earlier reload returned a different version.';
+  return 'The starter missed the recovery deadline.';
+}
+
+async function start() {
+  const { serial, starter } = await (await fetch('./replay.json')).json();
+  const left = panel('Serial queue'), right = panel('Buggy starter');
+  serial.forEach(({ category }, i) => {
+    const option = new Option('', i);
+    option.textContent = String(i + 1).padStart(2, '0') + ' / ' + serial.length + '    ·    ' + categories[category];
+    schedule.add(option);
+  });
+  schedule.value = '12';
+  let frame, startTime, duration, last, position, a, b;
+  function draw(value) {
+    position = Math.min(value, last);
+    const finished = position === last;
+    const time = finished ? a.deadline : position;
+    seek.value = position;
+    seek.setAttribute('aria-valuetext', time + ' ms' + (finished ? ' (deadline)' : ''));
+    $('output').textContent = time + ' ms';
+    left(a, time, finished);
+    right(b, time, finished);
+    $('footer').textContent = finished ? summary(b)
+      : 'Two reference runs in slow motion. Each Saved badge triggers a reload check. The replay skips idle time before the deadline.';
+  }
+  function pause(time = position) {
+    cancelAnimationFrame(frame);
+    frame = null;
+    draw(time);
+    play.textContent = position === last ? 'Replay' : 'Play';
+  }
+  function tick(now) {
+    draw(Math.max(0, Math.floor((now - startTime) * last / duration)));
+    if (position === last) pause();
+    else frame = requestAnimationFrame(tick);
+  }
+  function resume() {
+    if (position === last) draw(0);
+    startTime = performance.now() - duration * position / last;
+    play.textContent = 'Pause';
+    frame = requestAnimationFrame(tick);
+  }
+  function load() {
+    a = serial[schedule.value];
+    b = starter[schedule.value];
+    last = Math.max(...[...a.events, ...b.events].filter(e => e.at < a.deadline).map(e => e.at)) + 80;
+    seek.max = last;
+    duration = Math.min(20000, Math.max(6000, last * 21));
+    pause(0);
+    if (!reduced) resume();
+  }
+  play.onclick = () => frame ? pause() : resume();
+  $('#restart').onclick = () => { pause(0); resume(); };
+  $('#end').onclick = () => pause(last);
+  seek.oninput = () => pause(Number(seek.value));
+  schedule.onchange = load;
+  load();
+}
+window.ready = start().catch(error => {
+  $('footer').textContent = 'Start the viewer with node run.mjs view autosave to load the replay data.';
+  throw error;
+});
+</script>
+</body>
+</html>

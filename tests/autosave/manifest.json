@@ -1,0 +1,7 @@
+{
+  "title": "It said Saved",
+  "job": "Fix autosave under delayed writes",
+  "scoring": "Safe schedules out of 30",
+  "file": "autosave.js",
+  "promptSha256": "d68833ac8749f9069c08b8bf116c1798d9f2bbcae4c308862f58c00f8cb98e7b"
+}
