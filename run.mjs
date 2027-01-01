@@ -19,7 +19,7 @@ function help() {
   prompt TEST       Print the exact prompt
   ask TEST          Send it once with --model ID [--base-url URL] [--effort LEVEL]
   score TEST FILE   Score a repository-relative file
-  view bridge       Start the local bridge viewer
+  view TEST         Start the local viewer of a test that has one
   check             Validate entries and preview table changes
   table             Write result tables
 
@@ -74,7 +74,8 @@ async function run() {
     const known = entries.find(r => file === r.dir + '/' + test.file);
     progress?.('Scoring ' + test.title);
     const n = await test.scorer.score(source, progress);
-    const next = test.id === 'bridge' && known ? 'node run.mjs view bridge' : 'See ' + test.dir + '/README.md';
+    const next = ['autosave', 'six-tiles'].includes(test.id) || (test.id === 'bridge' && known)
+      ? 'node run.mjs view ' + test.id : 'See ' + test.dir + '/README.md';
     return card(test, test.scorer.format(n), 'File   ' + file, next, known && label(known.model), entries);
   }
   if (command === 'view' && args.length === 1)

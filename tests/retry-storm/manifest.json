@@ -1,0 +1,7 @@
+{
+  "title": "Retry Storm",
+  "job": "Control retries under flaky 429 and 503 bursts",
+  "scoring": "Normalized points out of 10000",
+  "file": "policy.js",
+  "promptSha256": "bf6607ea571232f68f0361d7aa8a855062d6bdb09013b5e037fb0c916bb7f3fb"
+}

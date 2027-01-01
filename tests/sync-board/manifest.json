@@ -1,0 +1,7 @@
+{
+  "title": "Sync Board",
+  "job": "Merge concurrent offline outline edits",
+  "scoring": "Exact schedules out of 30",
+  "file": "merge.js",
+  "promptSha256": "a13927876c9fb931d452b13c093e7b746748f636c6e26f5d0a98dd3253884d8d"
+}

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Microgrid Day Replay</title>
+<style>
+  body { background:#0e0e0f; color:#f6f6f5; font:14px/1.5 system-ui,sans-serif; margin:0; padding:24px; }
+  h1 { font-size:20px; margin:0 0 8px; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:12px 0; }
+  select { background:#19191a; color:#f6f6f5; border:1px solid #444; border-radius:4px; padding:6px 10px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; margin-top:16px; }
+  .card { background:#19191a; border:1px solid #343436; border-radius:8px; padding:16px; }
+  .bars { display:flex; align-items:end; gap:2px; height:100px; margin-top:10px; background:#0e0e0f; padding:6px; border-radius:4px; }
+  .col { flex:1; background:#6ee7b7; border-radius:2px 2px 0 0; }
+  .col.blk { background:#fb7185; }
+  .stat { font-family:ui-monospace,monospace; color:#b1b1b4; margin-top:8px; }
+</style>
+</head>
+<body>
+<h1>Microgrid Day — Reference Replay</h1>
+<div class="row"><select id="sc"></select></div>
+<div class="grid" id="cards"></div>
+<script type="module">
+const data = await (await fetch('./replay.json')).json();
+const names = Object.keys(data);
+const scSel = document.getElementById('sc');
+const cardsEl = document.getElementById('cards');
+data[names[0]].scenarios.forEach((s, i) => {
+  const opt = document.createElement('option');
+  opt.value = i;
+  opt.textContent = `#${i+1} ${s.category} (${s.number})`;
+  scSel.append(opt);
+});
+function render() {
+  const si = Number(scSel.value);
+  cardsEl.innerHTML = names.map(name => {
+    const s = data[name].scenarios[si];
+    const bars = (s.frames || []).map(f => {
+      const h = Math.max(4, Math.min(100, Math.round((Math.max(0, f.netGridKw || 0) / 18) * 100)));
+      return `<div class="col ${f.blackout ? 'blk' : ''}" style="height:${h}%" title="h${f.hour}: ${f.netGridKw}kW"></div>`;
+    }).join('');
+    return `<div class="card"><strong>${name}</strong> — ${s.score}/10000 (total ${data[name].score}/10000)
+      <div class="bars">${bars}</div>
+      <div class="stat">cost: $${s.totalCost} · peak: ${s.maxGridSeen} kW · unmetEV: ${s.unmetEv} kWh · blackout: ${s.blackout}</div></div>`;
+  }).join('');
+}
+scSel.onchange = render;
+render();
+</script>
+</body>
+</html>

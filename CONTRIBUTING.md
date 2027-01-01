@@ -13,7 +13,7 @@ Use Node 24 and `npm ci` at the repository root. Read [SECURITY.md](SECURITY.md)
 
    The runner appends `/chat/completions` and sends one user message. Optional `--effort` sets `reasoning_effort`. Set `OPENAI_API_KEY` only for a trusted HTTPS endpoint. HTTP requests omit it.
 
-3. **Check the saved folder.** Keep the answer bytes intact. The runner saves `raw.txt`, extracts one fenced block or the whole message and scores bridge and rocket. An unparseable answer keeps just `raw.txt` and `entry.json`. Keep that result as it stands.
+3. **Check the saved folder.** Keep the answer bytes intact. The runner saves `raw.txt`, extracts one fenced block or the whole message and scores every test except domino cats. An unparseable answer keeps just `raw.txt` and `entry.json`. Keep that result as it stands.
 4. **For domino cats**, review the page in isolation. Run `node run.mjs score domino-cats FILE` with the repository-relative HTML path. Set `score` to the integer the page reported and `status` to `self-reported` in `entry.json`. Describe the picture separately in the pull request.
 5. **Inspect every file for secrets.** Copy the saved folder to `tests/ID/entries/SLUG/`. Use lowercase letters, digits and hyphens starting with a letter or digit. No links, extra files or absolute paths. Files are limited to 1 MiB and records to 8 KiB.
 6. **Run the checks** and open a pull request with just that entry folder. Tables update after merge.

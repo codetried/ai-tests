@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add Autosave, Six Tiles, Retry Storm, Sync Board, Hot Cache, Elevator Rush and Microgrid Day with deterministic scoring, reference baselines and local viewers.
+
 ## 1.0.0 (2026-12-29)
 
 - Run rocket, bridge and domino cats from Node 24 with local or hosted models.

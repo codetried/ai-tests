@@ -1,0 +1,23 @@
+Write a JavaScript ES module named `dispatch.js` that exports `export function dispatch(state)`.
+
+Your function dispatches 4 elevator cars across 10 floors (`0..9`) over 120 ticks (`0..119`). Each car holds up to 6 passengers.
+
+On each tick the simulator calls `dispatch(state)` with:
+- `tick`: integer `0..119`
+- `floors`: `10`
+- `carCapacity`: `6`
+- `cars`: array of 4 cars `{ id, floor, stalledTicks, passengers: [{ id, dest, vip }] }`
+- `waiting`: array of waiting passengers `{ id, from, dest, waited, vip }`
+
+Return an array of 4 integers (`-1` down one floor, `0` hold, `1` up one floor), one per car index `0..3`.
+- A car with `stalledTicks > 0` ignores movement and cannot board/alight until unstalled.
+- After moving, passengers at their `dest` alight automatically; then waiting passengers at that floor board up to `carCapacity` (VIPs first, then longest waited).
+
+Scoring:
+- Across 12 deterministic scenarios (`morning-rush`, `stalled-door`, `vip-burst`), after alighting/boarding in car-index order (`0..3`), every remaining waiting or riding passenger adds `1` wait tick (`2` if `vip`). Passengers who alight on a tick do not pay that tick.
+- Invalid/non-`{-1,0,1}` car entries skip movement, boarding, and alighting for that tick.
+- Passengers still unserved at tick 120 incur a penalty of `80` each.
+- Each scenario score is `round(10000 * max(0, 1 - totalPenalty / ceiling))`, where `ceiling = sum((vip ? 2 : 1) * 100)` across arrivals, averaged across all 12 scenarios (`0..10000`).
+- Runs in isolated QuickJS with no `Date`, `performance`, or `Math.random`.
+
+Return only the JavaScript module (one fenced code block or plain code).

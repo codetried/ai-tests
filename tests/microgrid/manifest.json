@@ -1,0 +1,7 @@
+{
+  "title": "Microgrid Day",
+  "job": "Schedule battery and EV under a 15 kW cap",
+  "scoring": "Efficiency with zero blackouts out of 10000",
+  "file": "control.js",
+  "promptSha256": "85b88e7a62bccf97a1ec1f44f5969a5360ffdae69d151dbbd62d4e7b96c9cb18"
+}

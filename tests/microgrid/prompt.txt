@@ -1,0 +1,27 @@
+Write a JavaScript ES module named `control.js` that exports `export function control(state)`.
+
+Your function schedules a 40 kWh home battery and an EV charger over 24 one-hour steps (`0..23`) under hidden solar/load shifts, time-of-use prices, and a strict 15 kW grid import cap.
+
+On each hour the simulator calls `control(state)` with:
+- `hour`: integer `0..23`
+- `loadKw`: current building load (kW)
+- `solarKw`: current solar generation (kW)
+- `socKwh`: current battery energy (`0..40`)
+- `capacityKwh`: `40`
+- `maxRateKw`: `10` (max battery charge/discharge kW)
+- `maxGridKw`: `15` (exceeding causes a blackout and scenario score `0`)
+- `pricePerKwh`: current import price (exports earn 25% of import price)
+- `futurePrices`: array of import prices from `hour` through `23`
+- `evConnected`: boolean
+- `evRemainingKwh`: remaining EV energy needed before departure
+- `evHoursLeft`: hours left while connected (`0` if disconnected)
+- `evMaxKw`: `11`
+
+Return `{ batteryKw, evKw }` (finite numbers only; `null`, strings, or non-finite values cause a blackout):
+- Positive `batteryKw` charges the battery; negative discharges (one-way efficiency `0.9`, i.e., `0.81` round-trip).
+- Both commands are clamped to physical limits before checking `netGridKw = loadKw + evKw + batteryGridKw - solarKw > maxGridKw + 1e-6`.
+- `evRemainingKwh` is `0` while disconnected. Any unmet EV energy at departure incurs a `$2.00/kWh` penalty.
+
+Score is averaged across 15 deterministic scenarios (`sunny-tou`, `cloudy-surprise`, `ev-crunch`) and scaled to `0..10000`. Runs in isolated QuickJS with no `Date`, `performance`, or `Math.random`.
+
+Return only the JavaScript module (one fenced code block or plain code).

@@ -1,0 +1,7 @@
+{
+  "title": "Elevator Rush",
+  "job": "Dispatch four cars under rush and stalls",
+  "scoring": "Wait ticks saved out of 10000",
+  "file": "dispatch.js",
+  "promptSha256": "1933d9210912bb46150ac7d6abc1354a6975e0eff12e0e5a35600d6acfe83eca"
+}

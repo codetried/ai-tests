@@ -1,0 +1,23 @@
+Write a JavaScript ES module named `policy.js` that exports `export function choose(state)`.
+
+Your function is an admission and eviction policy for a byte-bounded cache (`capacityBytes = 32`).
+
+The simulator calls `choose(state)` ONLY when a cache miss (`incoming.bytes <= capacityBytes`) does not fit in the remaining space:
+- `tick`: integer `0..79`
+- `capacityBytes`: total cache size in bytes (32)
+- `usedBytes`: bytes currently occupied
+- `incoming`: `{ key, bytes, value }`
+- `entries`: array of cached items `{ key, bytes, value, hits, insertedAt, lastHitAt }`
+
+Return `{ admit: boolean, evict: string[] }`:
+- If `admit` is `false`, `incoming` is bypassed (no eviction occurs).
+- If `admit` is `true`, every key in `evict` must be unique and currently present in `entries`, and freeing those entries must satisfy `usedBytes - freed + incoming.bytes <= capacityBytes`. Invalid decisions reject admission.
+
+Scoring:
+- Across 18 deterministic 80-tick traces (`zipf-scan`, `burst-shift`, `mixed-sizes`) with opaque hashed keys, every cache hit adds `item.value` to `weightedHits`.
+- `entries[i].hits` counts cache hits after admission (`0` on admission).
+- Oversized items (`bytes > capacityBytes`) are never admissible.
+- Score is `floor(10000 * totalWeightedHits / totalPossibleRepeatValue)`, where `totalPossibleRepeatValue` is the capacity-unconstrained repeat-value upper bound across admissible items.
+- Runs in isolated QuickJS with no `Date`, `performance`, or `Math.random`.
+
+Return only the JavaScript module (one fenced code block or plain code).

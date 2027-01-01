@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hot Cache Replay</title>
+<style>
+  body { background:#0e0e0f; color:#f6f6f5; font:14px/1.5 system-ui,sans-serif; margin:0; padding:24px; }
+  h1 { font-size:20px; margin:0 0 8px; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:12px 0; }
+  select, button, input[type=range] { background:#19191a; color:#f6f6f5; border:1px solid #444; border-radius:4px; padding:6px 10px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:16px; margin-top:16px; }
+  .card { background:#19191a; border:1px solid #343436; border-radius:8px; padding:16px; }
+  .blocks { display:flex; gap:4px; height:32px; margin-top:10px; background:#0e0e0f; padding:4px; border-radius:4px; }
+  .blk { border-radius:3px; background:#6ee7b7; color:#0e0e0f; font:11px/24px ui-monospace,monospace; text-align:center; overflow:hidden; }
+  .stat { font-family:ui-monospace,monospace; color:#b1b1b4; margin-top:8px; }
+</style>
+</head>
+<body>
+<h1>Hot Cache — Reference Replay</h1>
+<div class="row">
+  <select id="sc"></select>
+  <button id="play">Play</button>
+  <input id="tick" type="range" min="0" max="79" value="0" style="flex:1;min-width:160px">
+  <span id="clock">Tick 0/79</span>
+</div>
+<div class="grid" id="cards"></div>
+<script type="module">
+const data = await (await fetch('./replay.json')).json();
+const names = Object.keys(data);
+const scSel = document.getElementById('sc');
+const tickEl = document.getElementById('tick');
+const clockEl = document.getElementById('clock');
+const cardsEl = document.getElementById('cards');
+data[names[0]].traces.forEach((s, i) => {
+  const opt = document.createElement('option');
+  opt.value = i;
+  opt.textContent = `#${i+1} ${s.category} (${s.number})`;
+  scSel.append(opt);
+});
+let timer = null;
+function render() {
+  const si = Number(scSel.value);
+  const t = Number(tickEl.value);
+  clockEl.textContent = `Tick ${t}/79`;
+  cardsEl.innerHTML = names.map(name => {
+    const s = data[name].traces[si];
+    const f = s.frames[Math.min(t, s.frames.length - 1)] || { entries: [] };
+    const blocks = (f.entries || []).map(e => `<div class="blk" style="flex:${e.bytes}">${e.key}</div>`).join('');
+    return `<div class="card"><strong>${name}</strong> — ${s.score}/10000 (total ${data[name].score}/10000)
+      <div class="blocks">${blocks}</div>
+      <div class="stat">used: ${f.usedBytes}/32 B · outcome: ${f.outcome}<br>weightedHits: ${f.weightedHits}/${f.maxValue} · incoming: ${f.incoming?.key} (${f.incoming?.bytes}B)</div></div>`;
+  }).join('');
+}
+scSel.onchange = render; tickEl.oninput = render;
+document.getElementById('play').onclick = e => {
+  if (timer) { clearInterval(timer); timer = null; e.target.textContent = 'Play'; return; }
+  e.target.textContent = 'Pause';
+  timer = setInterval(() => {
+    tickEl.value = (Number(tickEl.value) + 1) % 80;
+    render();
+  }, 160);
+};
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+Write a JavaScript ES module named `policy.js` that exports `export function decide(state)`.
+
+Your function controls retries, a token bucket, and a circuit breaker for an API client over 60 discrete ticks.
+
+On each tick the simulator calls `decide(state)` with:
+- `tick`: integer `0..59`
+- `maxConcurrent`: maximum requests in flight at once
+- `inFlight`: current count of requests in flight
+- `tokens`: current available token-bucket tokens
+- `maxTokens`: bucket capacity
+- `breaker`: `'closed'`, `'open'`, or `'half-open'`
+- `breakerOpenUntil`: tick when an open breaker becomes half-open
+- `probeActive`: boolean, true when a half-open probe is already in flight
+- `retryAfterUntil`: tick until which a global 429 `Retry-After` cooldown applies
+- `lastStatus`: most recent HTTP status (`200`, `429`, or `503`)
+- `consecutiveFailures`: count of consecutive failed responses
+- `pending`: array of `{ id, deadline, priority, attempts, readyAt }`
+- `history`: last up to 20 completed responses `{ tick, id, status, retryAfter }`
+
+Return an array of integer request `id` values from `pending` to dispatch on this tick (return `[]` to wait).
+
+Rules and scoring:
+- Responses arrive 1 tick after dispatch. Exceeding per-tick server capacity triggers `429` (`retryAfter: 3`). Three consecutive failures open the breaker for 5 ticks; a failed half-open probe re-opens it.
+- Each request completed with `200` on or before its `deadline` earns `100 * priority` points plus up to `10` slack points.
+- Dispatches while `breaker === 'open'` (-45, rejected, extends cooldown by 1 tick), while `half-open` with `probeActive === true` (-40, rejected), with `tokens <= 0` (-30, rejected), before `retryAfterUntil` (-25, proceeds), or before `req.readyAt` (-20, proceeds) incur penalties.
+- Runs in isolated QuickJS with no `Date`, `performance`, or `Math.random`.
+- Score is averaged across 18 deterministic scenarios and normalized against `sum(100 * priority + 10)` (0 to 10000).
+
+Return only the JavaScript module (one fenced code block or plain code).

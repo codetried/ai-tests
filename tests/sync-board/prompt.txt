@@ -1,0 +1,21 @@
+Write a JavaScript ES module named `merge.js` that exports `export function merge(base, ops)`.
+
+Your function merges concurrent offline-first operations onto a hierarchical outline tree.
+
+Inputs:
+- `base`: array of live items `{ id, parent, text }` (`parent` is `null` for root items or a parent item `id`).
+- `ops`: array of operations `{ opId, actor, lamport, type, id, parent?, text? }` where `type` is `'add'`, `'edit'`, `'move'`, or `'delete'`.
+
+Exact deterministic rules:
+1. Deduplicate operations by `opId` (keep the first seen occurrence).
+2. Sort unique operations in ascending causal order by `(lamport, actor, opId)` using standard UTF-16 lexicographic string comparison for `actor` and `opId`.
+3. Apply operations sequentially to the node map (initially all `base` items with `deleted: false`):
+   - `add`: ignore if `id` already exists (live or deleted) or if `parent !== null` and `parent` does not exist in the map. Otherwise create `{ id, parent: parent ?? null, text, deleted: false }`.
+   - `edit`: ignore if `id` does not exist or is deleted. Otherwise set `text`.
+   - `move`: ignore if `id` does not exist or is deleted; ignore if `parent !== null` and `parent` does not exist or is deleted; ignore if moving `id` under `parent` would create a cycle (including self-parenting or moving under a descendant). Otherwise set `parent`.
+   - `delete`: if `id` exists, set `deleted: true` permanently (tombstone wins over later edits and moves, and hides descendants).
+4. Return `{ items }`, containing only live items whose entire ancestor chain up to `null` is live and cycle-free. Sort `items` in ascending lexicographic order by `(parent ?? '', id)`.
+
+Runs in isolated QuickJS with no `Date`, `performance`, or `Math.random`. Score is the number of exact matches out of 30 schedules.
+
+Return only the JavaScript module (one fenced code block or plain code).

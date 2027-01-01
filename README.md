@@ -25,9 +25,16 @@ Each model gets the same prompt and conditions for a test. One attempt per model
 <!-- results -->
 | Test | Job | Scoring | Results by model |
 | --- | --- | --- | --- |
+| [It said Saved](tests/autosave/) | Fix autosave under delayed writes | Safe schedules out of 30 |  |
 | [Bridge](tests/bridge/) | Span 24 m on 12,000 credits | Heaviest crossing in 5 t steps | [GPT-6.3 Astra](tests/bridge/entries/astra/) 55 t<br>[Claude Opus 5.6](tests/bridge/entries/opus/) 40 t |
 | [Domino cats](tests/domino-cats/) | Build a cat face with 300 dominoes | Fallen in 40 s (self-reported) | [GPT-6.3 Astra](tests/domino-cats/entries/astra/) 300/300<br>[Gemini 4 Neon](tests/domino-cats/entries/neon/) 300/300<br>[Claude Opus 5.6](tests/domino-cats/entries/opus/) 300/300 |
+| [Elevator Rush](tests/elevator/) | Dispatch four cars under rush and stalls | Wait ticks saved out of 10000 |  |
+| [Hot Cache](tests/hot-cache/) | Choose byte-bounded cache evictions | Weighted hit ratio out of 10000 |  |
+| [Microgrid Day](tests/microgrid/) | Schedule battery and EV under a 15 kW cap | Efficiency with zero blackouts out of 10000 |  |
+| [Retry Storm](tests/retry-storm/) | Control retries under flaky 429 and 503 bursts | Normalized points out of 10000 |  |
 | [Rocket](tests/rocket/) | Steer a booster into tower arms | Catches in 30 flights | [GPT-6.3 Astra](tests/rocket/entries/astra/) 30/30<br>[Claude Opus 5.6](tests/rocket/entries/opus/) 24/30 |
+| [Six Tiles](tests/six-tiles/) | Load gallery thumbnails on a 24-download budget | Loaded tile-ticks out of 7200 |  |
+| [Sync Board](tests/sync-board/) | Merge concurrent offline outline edits | Exact schedules out of 30 |  |
 <!-- /results -->
 
 The domino pages report their own counts. Judge the faces by eye.

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sync Board Replay</title>
+<style>
+  body { background:#0e0e0f; color:#f6f6f5; font:14px/1.5 system-ui,sans-serif; margin:0; padding:24px; }
+  h1 { font-size:20px; margin:0 0 8px; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:12px 0; }
+  select { background:#19191a; color:#f6f6f5; border:1px solid #444; border-radius:4px; padding:6px 10px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:16px; margin-top:16px; }
+  .card { background:#19191a; border:1px solid #343436; border-radius:8px; padding:16px; }
+  .ok { color:#6ee7b7; } .bad { color:#fb7185; }
+  pre { background:#0e0e0f; padding:10px; border-radius:6px; overflow:auto; font:12px/1.4 ui-monospace,monospace; }
+</style>
+</head>
+<body>
+<h1>Sync Board — Reference Replay</h1>
+<div class="row">
+  <select id="sc"></select>
+</div>
+<div class="grid" id="cards"></div>
+<script type="module">
+const data = await (await fetch('./replay.json')).json();
+const names = Object.keys(data);
+const scSel = document.getElementById('sc');
+const cardsEl = document.getElementById('cards');
+data[names[0]].schedules.forEach((s, i) => {
+  const opt = document.createElement('option');
+  opt.value = i;
+  opt.textContent = `#${s.number} ${s.category}`;
+  scSel.append(opt);
+});
+function render() {
+  const si = Number(scSel.value);
+  cardsEl.innerHTML = names.map(name => {
+    const s = data[name].schedules[si];
+    return `<div class="card"><strong>${name}</strong> — ${data[name].score}/30 · <span class="${s.passed ? 'ok' : 'bad'}">${s.passed ? 'PASS' : 'FAIL'}</span>
+      <p>Expected</p><pre>${JSON.stringify(s.expected, null, 2)}</pre>
+      <p>Got</p><pre>${JSON.stringify(s.got, null, 2)}</pre></div>`;
+  }).join('');
+}
+scSel.onchange = render;
+render();
+</script>
+</body>
+</html>

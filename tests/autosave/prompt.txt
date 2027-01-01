@@ -1,0 +1,100 @@
+Fix the autosave code below. An older write can finish after a newer one. Keep
+the public interface. Protect edits across note switches and temporary failures.
+Return only one code block containing the entire autosave.js ES module, with
+a named synchronous createAutosave export. No imports or top-level await.
+
+Buggy starter
+
+```js
+export function createAutosave({ write }) {
+  let active = 'A', status = 'saved';
+  return {
+    edit(text) {
+      status = 'saving';
+      write(active, text).then(
+        () => { status = 'saved'; },
+        () => { status = 'error'; }
+      );
+    },
+    switchNote(note) { active = note; },
+    getStatus() { return status; },
+  };
+}
+```
+
+Editor contract
+
+Each schedule starts fresh at time 0 with two notes 'A' and 'B'. Both editor
+texts and both stored texts start as ''. A is active. The harness calls
+createAutosave(api) once as a plain function. Return an object immediately.
+The harness calls its methods with that object as the receiver.
+
+- edit(text) replaces the entire active text, including when text is '' or
+  repeats an earlier value. All texts are strings of at most 256 UTF-16 units.
+- switchNote(note) changes the active note to 'A' or 'B'. The editor keeps
+  each note's latest text. Switching never reloads, edits or cancels saves.
+  You must finish saving inactive notes even if they are never reopened.
+- getStatus() must synchronously return a primitive string for the active
+  note. Only 'saved', 'saving' and 'error' are valid, including at startup.
+  There is no 'idle'. Only 'saved' triggers a reload. You may show 'saving'
+  while any note has pending work. Showing 'error' on failure is optional.
+  This is a read-only query. Do not queue Promise jobs, write or change
+  timers from it.
+
+The supplied api object is frozen. Its functions can all be destructured.
+Invalid arguments to write, getStored or setTimeout lose the point even if
+you catch the exception. Note IDs and text must be primitive strings.
+
+- write(note, text) takes a note ID and a string as above. It returns a
+  Promise. After 30 to 600 simulated ms, success atomically overwrites that
+  note with the submitted text and then fulfills with undefined. Last completion
+  wins, even for an older request. No cancellation, version check or other writer.
+  On temporary failure storage is unchanged and the Promise rejects with
+  Error('temporary'). There are at most two failures per schedule, both among
+  the first four submissions across both notes. Delays and failures are fixed
+  by submission number, including retries. All later writes succeed. Handle
+  rejections and retry as needed. There is no automatic retry or minimum backoff.
+  You may replace obsolete pending work with the latest edit.
+- getStored(note) synchronously returns that note's committed string. With no
+  argument or undefined, getStored() reads the active note. Neither affects
+  pending work.
+- now() returns the current integer simulated time in ms.
+- setTimeout(fn, delay) queues one call to fn() after an integer 0..5000 ms
+  and returns a positive integer ID. Zero delay still queues a separate event.
+- clearTimeout(id) cancels a pending timer with that ID, otherwise it does
+  nothing. It returns undefined.
+
+Timing and scoring
+
+The clock is frozen within an event. Inputs are queued first. At equal times
+events run in insertion order, including timer and write completions. After
+initialization and after EACH edit, switch, timer or write completion, the
+harness drains Promise jobs in FIFO order until empty, then calls getStatus()
+once. It ignores return values from edit, switchNote and timer callbacks,
+including Promises. It never waits for a future clock event before observing
+status. Handle rejections by the end of the current microtask drain.
+
+The deadline is 5000 ms after the last edit or switch, even if a retry is
+pending. Events exactly at the deadline run first, then there is one final
+status check. One point requires all of the following.
+
+- Every observation of 'saved' triggers a simulated reload of the active note.
+  Its committed text must equal its latest editor text at that instant. This
+  check does not reset anything. A single mismatch permanently loses the point.
+- By the deadline both stored texts must match their latest edits, getStatus()
+  must return 'saved', and no writes or timers may remain pending.
+- No uncaught exceptions, unhandled rejections, invalid calls or budget overruns.
+
+There are 30 independent schedules, six each for ordinary saves, rapid edits
+with growing delays, reversed completion order, temporary failures and switching
+notes while saving. Each has at most five edits. You may serialize writes.
+
+Use plain JavaScript with Promises or async/await. Each schedule runs in fresh
+QuickJS with async functions lowered by esbuild (ES2016 target) and Promise
+rejection tracking. No Node or browser APIs, global timers, imports, dynamic
+code generation, Date, performance, WeakRef, FinalizationRegistry or randomness.
+Use the supplied clock.
+Maximum 64 KiB UTF-8 source, 16 MiB VM heap, 512 KiB stack, 500 QuickJS
+interrupt checks per schedule, 1024 Promise jobs per event including tracking,
+and 128 operations per schedule (writes, timer starts and actual cancellations
+combined). Avoid polling loops.

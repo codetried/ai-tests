@@ -1,0 +1,7 @@
+{
+  "title": "Hot Cache",
+  "job": "Choose byte-bounded cache evictions",
+  "scoring": "Weighted hit ratio out of 10000",
+  "file": "policy.js",
+  "promptSha256": "e424af341dc3efcfadea96dc688dfdf6026e437535fdccf9935e407f8f302000"
+}
